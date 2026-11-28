@@ -62,6 +62,11 @@ const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 // Acompanhantes: no banco ficam num texto só ("Ana, João, Bia"); nas telas, um campo por pessoa
 const listaAcomp = s => String(s || "").split(/\s*[,;\n]\s*/).map(t => t.trim()).filter(Boolean);
 const juntarAcomp = arr => arr.map(t => String(t).trim()).filter(Boolean).join(", ");
+// compara nomes ignorando acentos, maiúsculas e espaços extras
+const mesmoNome = (a, b) => { const n = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim(); return !!n(a) && n(a) === n(b); };
+// acompanhantes sem repetir o titular (e sem nomes duplicados)
+const semTitular = (acomp, titular) => listaAcomp(acomp).filter((n, k, arr) => !mesmoNome(n, titular) && arr.findIndex(m => mesmoNome(m, n)) === k);
+const acompDe = r => semTitular(r.acompanhante, r.hospede);
 // quantos campos mostrar: todos do apto menos o titular (e nunca menos que os nomes já salvos)
 const qtdAcomp = (ad, cr, nomes) => Math.min(29, Math.max(num(ad) + num(cr) - 1, nomes.length, 0));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -242,7 +247,7 @@ function renderRelacao() {
     for (const k in EMP) {
       const o = res.emp[k];
       let rows = o.aptos.map(r => `<tr class="${r.conferida ? "conf" : ""}"${r.cafe ? "" : ' style="opacity:.75"'}><td style="white-space:nowrap"><button class="btn-conf${r.conferida ? " ok" : ""} noprint" data-conf="${esc(r.id)}" title="${r.conferida ? "Conferida — clique para desmarcar" : "Marcar como conferida"}" style="padding:1px 7px">${r.conferida ? "✓" : "○"}</button> <b>${esc(r.apto)}</b></td>
-        <td>${esc(r.hospede)}${r.reserva ? ` <small style="color:var(--muted)">· Res. ${esc(r.reserva)}</small>` : ""}${listaAcomp(r.acompanhante).map(a => `<br><small>+ ${esc(a)}</small>`).join("")}${r.obs ? `<br><small style="color:var(--muted)">${esc(r.obs)}</small>` : ""}</td>
+        <td>${esc(r.hospede)}${r.reserva ? ` <small style="color:var(--muted)">· Res. ${esc(r.reserva)}</small>` : ""}${acompDe(r).map(a => `<br><small>+ ${esc(a)}</small>`).join("")}${r.obs ? `<br><small style="color:var(--muted)">${esc(r.obs)}</small>` : ""}</td>
         <td class="num">${num(r.adultos)}</td><td class="num">${num(r.criancas)}</td>
         <td>${r.cafe ? "" : '<span class="tag no">sem café</span> '}${saidaIncerta(r) ? "" : r.checkout === diaSel ? '<span class="tag out">sai hoje</span>' : "até " + brCurto(r.checkout)}</td></tr>`).join("");
       if (!rows) rows = `<tr><td colspan="5" class="empty">Nenhum apartamento hospedado neste dia.</td></tr>`;
@@ -315,7 +320,7 @@ function renderRelatorio() {
         <th>Observação</th><th class="num chk">✓</th></tr></thead><tbody>`;
       for (const r of o.aptos) {
         const pessoasApto = (+r.adultos || 0) + (+r.criancas || 0);
-        const nomes = listaAcomp(r.acompanhante), semNome = Math.max(0, pessoasApto - 1 - nomes.length);
+        const nomes = acompDe(r), semNome = Math.max(0, pessoasApto - 1 - nomes.length);
         const acomp = [...nomes.map(esc), semNome ? `<span class="falta">${semNome > 1 ? `${semNome} sem nome` : "não informado"}</span>` : ""]
           .filter(Boolean).join("<br>") || "—";
         const obs = [r.checkout === dia && !saidaIncerta(r) ? "Check-out hoje" : "", esc(r.obs)].filter(Boolean).join(" · ");
@@ -758,7 +763,9 @@ function prepararImportacao(tudo = true) {
     i.confEm = i.conferida ? ex.conferida_em : null; i.confPor = i.conferida ? ex.conferida_por : "";
     if (ex) {
       i.hospede = p.hospede || ex.hospede;
-      i.acompanhante = ex.acompanhante || p.acompanhante;
+      // acompanhantes já digitados valem, mas nunca repetindo o titular de agora
+      // (ex.: o quarto tinha "Yasmim + José" e agora o PDF traz só o José como titular)
+      i.acompanhante = juntarAcomp(semTitular(ex.acompanhante || p.acompanhante, i.hospede));
       if (!p.cafe && ex.cafe) { i.cafe = true; i.cafeMantido = true; }
       const obsEx = String(ex.obs || "").split(" · ").filter(o => o && !o.startsWith("Sem café:"));
       i.obs = [...obsEx, p.obs].filter(Boolean).join(" · ");
@@ -916,9 +923,9 @@ function renderReservas() {
       <td class="l-conf">${botaoConf(r)}</td>
       <td class="l-emp" data-label="Emp."><span class="tag e${esc(r.emp)}">${r.emp === "9006" ? "9006" : "Madero"}</span></td>
       <td class="l-apto" data-label="Apto"><b>${esc(r.apto)}</b></td><td class="l-res" data-label="Reserva">${esc(r.reserva) || "—"}</td>
-      <td class="l-hosp" data-label="Hóspede">${esc(r.hospede) || "—"}</td><td class="l-acomp" data-label="Acompanhante(s)">${listaAcomp(r.acompanhante).map(esc).join("<br>") || "—"}</td>
+      <td class="l-hosp" data-label="Hóspede">${esc(r.hospede) || "—"}</td><td class="l-acomp" data-label="Acompanhante(s)">${acompDe(r).map(esc).join("<br>") || "—"}</td>
       <td class="num l-ad" data-label="Ad.">${num(r.adultos)}</td><td class="num l-cr" data-label="Cr.">${num(r.criancas)}</td>
-      <td class="l-in" data-label="Check-in">${br(r.checkin)}</td><td class="l-out" data-label="Check-out">${br(r.checkout)}</td>
+      <td class="l-in" data-label="Café de">${br(addDays(r.checkin, 1))}</td><td class="l-out" data-label="Café até">${br(r.checkout)}</td>
       <td class="l-cafe" data-label="Café">${r.cafe ? "✔ com café" : '<span class="tag no">sem café</span>'}</td>
       <td class="l-obs" data-label="Obs."><small>${esc(r.obs) || "—"}</small></td>
       <td class="l-acoes" style="white-space:nowrap"><button class="btn sec small" data-edit="${esc(r.id)}">Editar</button>
@@ -1159,7 +1166,7 @@ $("listaRes").onclick = async e => {
   if (ed) {
     const r = db.reservas.find(x => x.id === ed); if (!r) return;
     editId = r.id; $("fEmp").value = r.emp; $("fApto").value = r.apto; $("fReserva").value = r.reserva || ""; $("fHosp").value = r.hospede || "";
-    $("fAd").value = r.adultos; $("fCr").value = r.criancas; acompForm = listaAcomp(r.acompanhante); renderAcompForm(); $("fIn").value = r.checkin; $("fOut").value = r.checkout;
+    $("fAd").value = r.adultos; $("fCr").value = r.criancas; acompForm = acompDe(r); renderAcompForm(); $("fIn").value = r.checkin; $("fOut").value = r.checkout;
     $("fCafe").checked = r.cafe; $("fObs").value = r.obs || "";
     $("formTitulo").textContent = `Editando apto ${r.apto}`; $("btnSalvar").textContent = "Salvar alterações"; $("btnCancelar").style.display = "";
     window.scrollTo({ top: 0, behavior: "smooth" });
