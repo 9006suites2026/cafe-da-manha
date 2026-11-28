@@ -789,15 +789,21 @@ function renderRevisao() {
   let ckHtml;
   if (ck) {
     const tirados = ck.lista.filter(x => x.retirar), entraram = ck.lista.filter(x => x.jaEntrou);
-    const linha = (x, n) => `<label class="chk ck-linha"><input type="checkbox" data-ck="${n}"${x.retirar ? " checked" : ""}${ck.ativo ? "" : " disabled"}>
-      <span>Apto <b>${esc(x.uh || "?")}</b> · Res. ${esc(x.reserva)} · ${esc(x.nome || "—")} · entrada ${esc(x.hora || "?")}${x.jaEntrou ? ` <span class="tag ok-tag">já entrou${x.hosp ? " · hosp. " + esc(x.hosp) : ""}</span>` : ""}${x.naPensao ? "" : " <small>(não está na pensão)</small>"}</span></label>`;
+    const linha = (x, n) => {
+      const sai = ck.ativo && x.retirar;
+      return `<label class="chk ck-linha ${sai ? "ck-sai" : "ck-fica"}"><input type="checkbox" data-ck="${n}"${x.retirar ? " checked" : ""}${ck.ativo ? "" : " disabled"}>
+      <span>${sai ? '<span class="tag ck-tag-sai">✕ sai do café de hoje</span>' : '<span class="tag ck-tag-fica">✓ conta no café</span>'}
+        Apto <b>${esc(x.uh || "?")}</b> · Res. ${esc(x.reserva)} · ${esc(x.nome || "—")} · entrada ${esc(x.hora || "?")}${x.jaEntrou ? ` <span class="tag ok-tag">já entrou${x.hosp ? " · hosp. " + esc(x.hosp) : ""}</span>` : ""}${x.naPensao ? "" : " <small>(não está na pensão)</small>"}</span></label>`;
+    };
+    const entraramMarcados = ck.ativo ? entraram.filter(x => x.retirar) : [];
     ckHtml = `<div class="ck-box">
       <b>📥 Check-ins do dia</b> — ${esc(ck.arquivo)} · ${pl(ck.lista.length, "check-in")} de ${br(ck.data || "")}${ck.total !== null && ck.total !== ck.lista.length ? ` <span class="tag mudou">o PDF diz ${ck.total}</span>` : ""}
       ${!ck.mesmaData ? `<div class="alerta">A previsão é de <b>${br(ck.data)}</b>, mas a pensão é do café de <b>${br(imp.data)}</b>. Confira se são os PDFs certos. <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
       ${!ck.mesmoEmp ? `<div class="alerta">A previsão é de outro empreendimento (${esc(EMP[ck.emp] || ck.emp)}). <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
-      <p class="hint" style="margin:4px 0 6px">Marcados = <b>retirados da relação deste dia</b>: ainda vão chegar às 14h, então o café deles é só amanhã.
-        ${ck.ativo ? `<b>${pl(tirados.length, "reserva")} retirada(s)</b> (${pl(imp.retirados, "hóspede")}).` : "<b>Nada foi retirado ainda.</b>"}
-        ${entraram.length ? `Quem <b>já entrou</b> de madrugada (tem nº de hospedagem) fica no café — desmarcado.` : ""}</p>
+      <p class="hint" style="margin:4px 0 6px">☑ <b>marcado = sai do café de hoje</b> (ainda vai chegar às 14h; o café é só amanhã) · ☐ <b>desmarcado = conta no café de hoje</b>.
+        ${ck.ativo ? `<b>${pl(tirados.length, "reserva")} saindo</b> (${pl(imp.retirados, "hóspede")}).` : "<b>Nada foi retirado ainda.</b>"}
+        ${entraram.length ? `Quem <b>já entrou</b> de madrugada (tem nº de hospedagem) deve ficar <b>desmarcado</b>.` : ""}</p>
+      ${entraramMarcados.length ? `<div class="alerta">Atenção: ${entraramMarcados.map(x => `apto <b>${esc(x.uh)}</b>`).join(", ")} já ${entraramMarcados.length > 1 ? "entraram" : "entrou"} no hotel, mas ${entraramMarcados.length > 1 ? "estão marcados" : "está marcado"} para sair do café. Desmarque para ${entraramMarcados.length > 1 ? "contarem" : "contar"} no café de hoje.</div>` : ""}
       <div class="ck-lista">${ck.lista.map(linha).join("")}</div>
     </div>`;
   } else ckHtml = `<p class="hint">💡 Envie também o <b>PDF de Previsão de Check-in do dia</b> (quadro azul acima) para tirar da relação quem ainda vai chegar às 14h.</p>`;
