@@ -515,9 +515,11 @@ async function linhasDoDoc(doc) {
   }
   return linhas;
 }
-// Reservas com número acima deste já vêm com café da manhã incluso
+// Reservas A PARTIR deste número (incluindo ele) já vêm com café da manhã incluso.
+// Vale para o nº de reserva do sistema (Controle de Pensão e cadastro manual). A "Listagem para
+// Café/Pensão" usa outro código (de hospedagem) e já vem filtrada só com quem tem café.
 const RESERVA_COM_CAFE = 20208;
-const cafeAuto = res => /^\d+$/.test(String(res || "").trim()) && +String(res).trim() > RESERVA_COM_CAFE;
+const cafeAuto = res => /^\d+$/.test(String(res || "").trim()) && +String(res).trim() >= RESERVA_COM_CAFE;
 
 const COLS = { HOSPEDE: "hospede", FAIXA: "faixa", PENSAO: "pensao", UH: "uh", RESERVA: "reserva", CAFE: "cafe", ALMOCO: "almoco", JANTAR: "jantar" };
 function celulas(l, cols) {
@@ -554,7 +556,7 @@ function interpretarPdf(linhas) {
     const cafe = semAcento(c.cafe);
     if (!c.hospede || !/^\d+$/.test(c.reserva || "") || !/^(SIM|NAO)$/.test(cafe)) continue;
     const uh = (c.uh || "").match(/^(\S+)\s*-\s*(.*)$/);
-    pessoas.push({ nome: c.hospede, faixa: c.faixa || "", apto: uh ? uh[1] : (c.uh || ""), tipo: uh ? uh[2] : "", reserva: c.reserva, cafe: cafe === "SIM" || cafeAuto(c.reserva) });
+    pessoas.push({ nome: c.hospede, faixa: c.faixa || "", apto: uh ? uh[1] : (c.uh || ""), tipo: uh ? uh[2] : "", reserva: c.reserva, cafe: cafe === "SIM" || cafeAuto(c.reserva), cafeRegra: cafe !== "SIM" && cafeAuto(c.reserva) });
   }
   return { pessoas, dataTitulo, diaria, totalPdf };
 }
@@ -586,7 +588,7 @@ function agruparPorApto(pessoas) {
       apto: g.apto, tipo: g.tipo, reserva: g.reserva,
       hospede: ehGenerico(titular.nome) ? "" : titular.nome,
       acompanhante: juntarAcomp(nomesAcomp),
-      semNome,
+      semNome, cafeRegra: cafe && g.pessoas.some(p => p.cafeRegra),
       adultos: conta.filter(p => !ehCrianca(p)).length, criancas: conta.filter(ehCrianca).length, cafe, obs
     };
   }).sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
@@ -703,7 +705,7 @@ function renderRevisao() {
         <td><input type="number" min="0" data-i="${n}" data-f="adultos" value="${num(i.adultos)}"></td>
         <td><input type="number" min="0" data-i="${n}" data-f="criancas" value="${num(i.criancas)}"></td>
         <td><select data-i="${n}" data-f="cafe"><option value="1"${i.cafe ? " selected" : ""}>COM café</option><option value="0"${i.cafe ? "" : " selected"}>SEM café</option></select>
-          ${i.cafeMantido ? '<small>mantido (o PDF diz NÃO)</small>' : ""}</td>
+          ${i.cafeMantido ? '<small>mantido (o PDF diz NÃO)</small>' : i.cafeRegra ? `<small>pela regra: reserva a partir de ${RESERVA_COM_CAFE}</small>` : ""}</td>
         <td><input data-i="${n}" data-f="obs" value="${esc(i.obs)}"></td>
         <td><button class="btn danger small" data-rm="${n}" title="Tirar da importação">✕</button></td></tr>`).join("")}
       </tbody></table></div>
@@ -922,7 +924,9 @@ $("pdfRevisao").addEventListener("input", e => {
   const it = imp.itens[+el.dataset.i], f = el.dataset.f;
   if (f === "conferida") { it.conferida = el.checked; it.mudou = false; if (!el.checked) { it.confEm = null; it.confPor = ""; } return; }
   it[f] = f === "cafe" ? el.value === "1" : el.value;
-  if (f === "cafe") it.cafeMantido = false;
+  if (f === "cafe") { it.cafeMantido = false; it.cafeRegra = false; }
+  // corrigiu o nº da reserva na conferência para 20208 ou mais: já entra com café
+  if (f === "reserva" && cafeAuto(el.value) && !it.cafe) { it.cafe = true; it.cafeRegra = true; }
   if (f === "saida") it.saidaDefinida = true;
   if (f === "acomp") {   // junta os campos de acompanhante daquele apto num texto só
     delete it.acomp;
@@ -935,7 +939,7 @@ $("pdfRevisao").addEventListener("change", e => {
   const el = e.target; if (!imp) return;
   if (el.id === "impData") { if (el.value) { imp.data = el.value; prepararImportacao(); renderRevisao(); } return; }
   if (el.dataset.aus !== undefined) { imp.ausentes[+el.dataset.aus].encerrar = el.checked; return; }
-  if (["cafe", "adultos", "criancas", "saida", "conferida"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
+  if (["cafe", "adultos", "criancas", "saida", "conferida", "reserva"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
 });
 $("pdfEmp").addEventListener("change", () => { if (imp) { prepararImportacao(); renderRevisao(); } });
 $("pdfRevisao").addEventListener("click", e => {
