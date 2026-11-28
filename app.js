@@ -613,7 +613,9 @@ async function processarPdf(file) {
     imp = {
       arquivo: file.name, formato: ehListagem ? "Listagem para Café/Pensão" : "Controle de Pensão", empDetectado: r.emp || null,
       data: r.dataTitulo || (r.diaria ? addDays(r.diaria, 1) : addDays(hoje(), 1)),
-      totalPdf: r.totalPdf, simLidos: r.pessoas.filter(p => p.cafe).length, hospedesLidos: r.pessoas.length,
+      // conferência com o total do PDF: conta só quem o PDF marca com café (os da regra 20208 ficam à parte)
+      totalPdf: r.totalPdf, simLidos: r.pessoas.filter(p => p.cafe && !p.cafeRegra).length,
+      pelaRegra: r.pessoas.filter(p => p.cafeRegra).length, hospedesLidos: r.pessoas.length,
       itens: agruparPorApto(r.pessoas).map(i => ({ ...i, pdf: { ...i } })) // guarda o que veio do PDF
     };
     prepararImportacao();
@@ -673,9 +675,10 @@ function renderRevisao() {
   const pessoasCafe = imp.itens.filter(i => i.cafe).reduce((s, i) => s + (+i.adultos || 0) + (+i.criancas || 0), 0);
   const semNomeTotal = imp.itens.reduce((s, i) => { const nomes = listaAcomp(i.acompanhante); return s + Math.max(0, qtdAcomp(i.adultos, i.criancas, nomes) - nomes.length); }, 0);
   let aviso = "";
+  const regraTxt = imp.pelaRegra ? ` <b>+${imp.pelaRegra}</b> com café pela regra (reserva a partir de ${RESERVA_COM_CAFE}).` : "";
   if (imp.totalPdf !== null) aviso = imp.totalPdf === imp.simLidos
-    ? `<span class="okb">✓ O PDF diz ${imp.totalPdf} cafés e foram lidos ${imp.simLidos}.</span>`
-    : `<div class="alerta">Atenção: o PDF diz <b>${imp.totalPdf}</b> cafés, mas foram lidos <b>${imp.simLidos}</b>. Confira a lista antes de salvar.</div>`;
+    ? `<span class="okb">✓ O PDF diz ${imp.totalPdf} cafés e foram lidos ${imp.simLidos}.${regraTxt}</span>`
+    : `<div class="alerta">Atenção: o PDF diz <b>${imp.totalPdf}</b> cafés, mas foram lidos <b>${imp.simLidos}</b>. Confira a lista antes de salvar.${regraTxt}</div>`;
   el.innerHTML = `
     <div class="row rev-head">
       <label>Data do café<input type="date" id="impData" value="${imp.data}"></label>
@@ -688,27 +691,27 @@ function renderRevisao() {
       <span><span class="okmark">✓</span><b>${conferidas}</b> de ${imp.itens.length} conferido(s)${mudaram ? ` · <span class="tag mudou">${mudaram} mudou(aram) no PDF — conferir de novo</span>` : ""}</span>
       <button class="btn-conf" id="btnImpConfTodos" type="button">✓ Marcar todos como conferidos</button>
     </div>
-    <div style="overflow-x:auto"><table class="rev">
-      <thead><tr><th style="width:104px">Conferida</th><th style="width:72px">Apto</th><th style="width:76px">Reserva</th><th style="min-width:230px">Titular</th><th style="min-width:230px">Acompanhante(s)</th><th style="width:60px">Ad.</th><th style="width:60px">Cr.</th><th style="width:120px">Café</th><th>Obs.</th><th></th></tr></thead>
+    <table class="rev">
+      <thead><tr><th class="c-conf">Conferida</th><th class="c-apto">Apto</th><th class="c-res">Reserva</th><th class="c-tit">Titular</th><th class="c-acomp">Acompanhante(s)</th><th class="c-ad">Ad.</th><th class="c-cr">Cr.</th><th class="c-cafe">Café</th><th class="c-obs">Obs.</th><th class="c-rm"></th></tr></thead>
       <tbody>${imp.itens.map((i, n) => `<tr class="${i.conferida ? "conf" : i.cafe ? "" : "sem"}">
-        <td><label class="conf-chk"><input type="checkbox" data-i="${n}" data-f="conferida"${i.conferida ? " checked" : ""}> ${i.conferida ? "Conferida" : "Conferir"}</label>
+        <td class="c-conf"><label class="conf-chk"><input type="checkbox" data-i="${n}" data-f="conferida"${i.conferida ? " checked" : ""}> ${i.conferida ? "Conferida" : "Conferir"}</label>
           ${i.mudou ? '<span class="tag mudou" title="Estava conferida, mas o PDF trouxe outra quantidade de pessoas ou café">mudou</span>' : ""}</td>
-        <td><input data-i="${n}" data-f="apto" value="${esc(i.apto)}"><small>${i.exId ? "↻ já cadastrada" : "nova"}</small></td>
-        <td><input data-i="${n}" data-f="reserva" value="${esc(i.reserva)}"></td>
-        <td><input data-i="${n}" data-f="hospede" value="${esc(i.hospede)}"></td>
-        <td>${(() => {
+        <td class="c-apto" data-label="Apto"><input data-i="${n}" data-f="apto" value="${esc(i.apto)}"><small>${i.exId ? "↻ já cadastrada" : "nova"}</small></td>
+        <td class="c-res" data-label="Reserva"><input data-i="${n}" data-f="reserva" value="${esc(i.reserva)}"></td>
+        <td class="c-tit" data-label="Titular"><input data-i="${n}" data-f="hospede" value="${esc(i.hospede)}" title="${esc(i.hospede)}"></td>
+        <td class="c-acomp" data-label="Acompanhante(s)">${(() => {
           const nomes = listaAcomp(i.acompanhante), qtd = qtdAcomp(i.adultos, i.criancas, nomes);
           return qtd ? Array.from({ length: qtd }, (_, j) => `<input data-i="${n}" data-f="acomp" data-k="${j}" value="${esc(nomes[j] || "")}"
             placeholder="Acompanhante ${j + 1}${!nomes[j] && i.semNome ? " (sem nome no PDF)" : ""}" class="${nomes[j] ? "" : "falta"}">`).join("")
             : '<small>só o titular</small>';
         })()}</td>
-        <td><input type="number" min="0" data-i="${n}" data-f="adultos" value="${num(i.adultos)}"></td>
-        <td><input type="number" min="0" data-i="${n}" data-f="criancas" value="${num(i.criancas)}"></td>
-        <td><select data-i="${n}" data-f="cafe"><option value="1"${i.cafe ? " selected" : ""}>COM café</option><option value="0"${i.cafe ? "" : " selected"}>SEM café</option></select>
+        <td class="c-ad" data-label="Adultos"><input type="number" min="0" data-i="${n}" data-f="adultos" value="${num(i.adultos)}"></td>
+        <td class="c-cr" data-label="Crianças"><input type="number" min="0" data-i="${n}" data-f="criancas" value="${num(i.criancas)}"></td>
+        <td class="c-cafe" data-label="Café"><select data-i="${n}" data-f="cafe"><option value="1"${i.cafe ? " selected" : ""}>COM café</option><option value="0"${i.cafe ? "" : " selected"}>SEM café</option></select>
           ${i.cafeMantido ? '<small>mantido (o PDF diz NÃO)</small>' : i.cafeRegra ? `<small>pela regra: reserva a partir de ${RESERVA_COM_CAFE}</small>` : ""}</td>
-        <td><input data-i="${n}" data-f="obs" value="${esc(i.obs)}"></td>
-        <td><button class="btn danger small" data-rm="${n}" title="Tirar da importação">✕</button></td></tr>`).join("")}
-      </tbody></table></div>
+        <td class="c-obs" data-label="Obs."><input data-i="${n}" data-f="obs" value="${esc(i.obs)}"></td>
+        <td class="c-rm"><button class="btn danger small" data-rm="${n}" title="Tirar da importação">✕</button></td></tr>`).join("")}
+      </tbody></table>
     ${imp.ausentes.length ? `<div class="alerta" style="margin-top:12px"><b>${pl(imp.ausentes.length, "apto")} estava(m) previsto(s) para ${br(imp.data)} e não aparece(m) neste PDF.</b>
       Marcados = a estadia termina no dia anterior (o hóspede já saiu). Desmarque se for engano.
       <div style="margin-top:6px">${imp.ausentes.map((a, n) => `<label class="chk" style="padding:2px 0"><input type="checkbox" data-aus="${n}"${a.encerrar ? " checked" : ""}>
@@ -775,14 +778,15 @@ function renderReservas() {
       (!q || String(r.apto).toLowerCase().includes(q) || String(r.reserva || "").toLowerCase().includes(q) ||String(r.hospede || "").toLowerCase().includes(q) || String(r.acompanhante || "").toLowerCase().includes(q)))
     .sort((a, b) => a.checkin.localeCompare(b.checkin) || a.emp.localeCompare(b.emp) || String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
   $("listaRes").innerHTML = lista.length ? lista.map(r => `<tr class="${r.conferida ? "conf" : ""}">
-      <td>${botaoConf(r)}</td>
-      <td><span class="tag e${esc(r.emp)}">${r.emp === "9006" ? "9006" : "Madero"}</span></td>
-      <td><b>${esc(r.apto)}</b></td><td>${esc(r.reserva)}</td><td>${esc(r.hospede)}</td><td>${listaAcomp(r.acompanhante).map(esc).join("<br>")}</td>
-      <td class="num">${num(r.adultos)}</td><td class="num">${num(r.criancas)}</td>
-      <td>${br(r.checkin)}</td><td>${br(r.checkout)}</td>
-      <td>${r.cafe ? "✔" : '<span class="tag no">sem café</span>'}</td>
-      <td><small>${esc(r.obs)}</small></td>
-      <td style="white-space:nowrap"><button class="btn sec small" data-edit="${esc(r.id)}">Editar</button>
+      <td class="l-conf">${botaoConf(r)}</td>
+      <td class="l-emp" data-label="Emp."><span class="tag e${esc(r.emp)}">${r.emp === "9006" ? "9006" : "Madero"}</span></td>
+      <td class="l-apto" data-label="Apto"><b>${esc(r.apto)}</b></td><td class="l-res" data-label="Reserva">${esc(r.reserva) || "—"}</td>
+      <td class="l-hosp" data-label="Hóspede">${esc(r.hospede) || "—"}</td><td class="l-acomp" data-label="Acompanhante(s)">${listaAcomp(r.acompanhante).map(esc).join("<br>") || "—"}</td>
+      <td class="num l-ad" data-label="Ad.">${num(r.adultos)}</td><td class="num l-cr" data-label="Cr.">${num(r.criancas)}</td>
+      <td class="l-in" data-label="Check-in">${br(r.checkin)}</td><td class="l-out" data-label="Check-out">${br(r.checkout)}</td>
+      <td class="l-cafe" data-label="Café">${r.cafe ? "✔ com café" : '<span class="tag no">sem café</span>'}</td>
+      <td class="l-obs" data-label="Obs."><small>${esc(r.obs) || "—"}</small></td>
+      <td class="l-acoes" style="white-space:nowrap"><button class="btn sec small" data-edit="${esc(r.id)}">Editar</button>
         <button class="btn danger small" data-del="${esc(r.id)}">✕</button></td></tr>`).join("")
     : `<tr><td colspan="13" class="empty">Nenhuma reserva encontrada.</td></tr>`;
 }

@@ -35,7 +35,7 @@ nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
 nav button,.linkbtn{background:transparent;border:0;color:#d9d2c7;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:14px}
 nav button:hover,.linkbtn:hover{color:#fff}
 nav button.active{background:#ffffff22;color:#fff}
-main{max-width:1100px;margin:0 auto;padding:20px}
+main{max-width:1400px;margin:0 auto;padding:20px}
 section.tab{display:none}
 section.tab.active{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
@@ -95,8 +95,18 @@ tr.foot td{font-weight:700;border-bottom:0}
 .okb{display:inline-block;background:#e6f4e1;border:1px solid #9ccc8a;color:#2f5f1f;padding:6px 10px;border-radius:6px;font-size:13px}
 .rev-head{margin:14px 0 8px;align-items:center}
 table.rev td{padding:4px}
-table.rev{min-width:1100px}
-table.rev input,table.rev select{width:100%;padding:5px 6px;font-size:13px}
+/* conferência do PDF: colunas se ajustam à tela (sem rolagem lateral) */
+table.rev{width:100%;table-layout:fixed}
+table.rev .c-conf{width:96px}
+table.rev .c-apto{width:74px}
+table.rev .c-res{width:80px}
+table.rev .c-tit{width:22%}
+table.rev .c-acomp{width:24%}
+table.rev .c-ad,table.rev .c-cr{width:54px}
+table.rev .c-cafe{width:124px}
+table.rev .c-rm{width:46px}
+table.rev input,table.rev select{width:100%;min-width:0;padding:5px 6px;font-size:13px;text-overflow:ellipsis}
+table.rev small{display:block;line-height:1.25}
 table.rev input.falta,.acomp-box input.falta{border-color:#f0c060;background:#fffaf0}
 table.rev input[data-f="acomp"]{margin-bottom:3px}
 /* reserva conferida = verde */
@@ -108,6 +118,58 @@ table.rev tr.conf td{background:#e8f5e2}
 .okmark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#3f8f3a;color:#fff;font-size:11px;font-weight:700;margin-right:4px;vertical-align:1px}
 .tag.mudou{background:#f0c060;color:#3a2a00}
 label.conf-chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--ink);white-space:nowrap;cursor:pointer}
+/* ---------- telas médias e pequenas: cada linha vira um cartão ---------- */
+@media (max-width:1100px){
+  table.rev,table.rev tbody,table.rev tr,table.rev td{display:block;width:auto}
+  table.rev thead{display:none}
+  table.rev tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px 10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  table.rev td{padding:0;border:0;background:transparent!important}
+  table.rev tr > td{width:auto!important;min-width:0}
+  table.rev .c-obs{order:10}
+  table.rev tr.conf{background:#e8f5e2;border-color:#9ccc8a}
+  table.rev tr.sem{background:#f7f2ee}
+  table.rev td[data-label]::before{content:attr(data-label);display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
+  table.rev .c-conf{grid-column:span 2;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  table.rev .c-apto,table.rev .c-res{grid-column:span 2}
+  table.rev .c-tit,table.rev .c-acomp{grid-column:span 3}
+  table.rev .c-ad,table.rev .c-cr{grid-column:span 1}
+  table.rev .c-cafe{grid-column:span 2}
+  table.rev .c-obs{grid-column:span 6}
+  table.rev .c-rm{grid-column:span 2;display:flex;justify-content:flex-end;align-items:flex-end}
+  table.rev .c-rm .btn::after{content:" Tirar"}
+  .lista-res,.lista-res tbody,.lista-res tr,.lista-res td{display:block}
+  .lista-res thead{display:none}
+  .lista-res tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px 10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+  .lista-res td{padding:0;border:0;background:transparent!important;text-align:left!important}
+  .lista-res tr.conf{background:#e8f5e2;border-color:#9ccc8a}
+  .lista-res td[data-label]::before{content:attr(data-label);display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .lista-res .l-conf{grid-column:span 2}
+  .lista-res .l-emp,.lista-res .l-apto{grid-column:span 1}
+  .lista-res .l-res{grid-column:span 2}
+  .lista-res .l-hosp,.lista-res .l-acomp{grid-column:span 3}
+  .lista-res .l-ad,.lista-res .l-cr{grid-column:span 1}
+  .lista-res .l-in,.lista-res .l-out{grid-column:span 2}
+  .lista-res .l-cafe{grid-column:span 2}
+  .lista-res .l-obs{grid-column:span 4}
+  .lista-res .l-acoes{grid-column:span 6;display:flex;gap:6px;justify-content:flex-end}
+  .lista-res tr td.empty{grid-column:span 6}
+}
+@media (max-width:620px){
+  main{padding:10px}
+  .card{padding:12px}
+  table.rev .c-conf,table.rev .c-tit,table.rev .c-acomp,table.rev .c-obs{grid-column:span 6}
+  table.rev .c-apto,table.rev .c-res,table.rev .c-cafe{grid-column:span 3}
+  table.rev .c-ad,table.rev .c-cr{grid-column:span 3}
+  table.rev .c-rm{grid-column:span 6}
+  .lista-res .l-hosp,.lista-res .l-acomp,.lista-res .l-obs{grid-column:span 6}
+  .lista-res .l-conf,.lista-res .l-res,.lista-res .l-in,.lista-res .l-out,.lista-res .l-cafe{grid-column:span 3}
+  .lista-res .l-emp,.lista-res .l-apto,.lista-res .l-ad,.lista-res .l-cr{grid-column:span 3}
+  header{padding:10px 12px}
+  header h1 .sub{display:none}
+  nav{margin-left:0}
+  nav button{padding:6px 10px;font-size:13px}
+  .datebar .big{font-size:17px;flex-basis:100%}
+}
 .acomp-linha{flex-basis:100%;display:flex;flex-direction:column;gap:4px}
 .acomp-tit{font-size:12px;color:var(--muted)}
 .acomp-box{display:flex;flex-wrap:wrap;gap:8px}
@@ -259,7 +321,7 @@ table.rev small{color:var(--muted);font-size:11px}
     </div>
     <p class="hint" id="contConf" style="margin:0 0 8px"></p>
     <div style="overflow-x:auto">
-    <table>
+    <table class="lista-res">
       <thead><tr><th>Conferida</th><th>Emp.</th><th>Apto</th><th>Reserva</th><th>Hóspede</th><th>Acompanhante(s)</th><th class="num">Ad.</th><th class="num">Cr.</th><th>Check-in</th><th>Check-out</th><th>Café</th><th>Obs.</th><th></th></tr></thead>
       <tbody id="listaRes"></tbody>
     </table>
