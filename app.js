@@ -698,10 +698,13 @@ function aplicarCheckins(recalcular) {
   if (c && recalcular) {
     const reservasPensao = new Set(imp.pessoasOrig.map(p => String(p.reserva).trim()));
     const mesmaData = !c.data || c.data === imp.data;
-    const mesmoEmp = !c.emp || !imp.empDetectado || c.emp === imp.empDetectado;
+    // o Controle de Pensão não traz o nome do empreendimento: vale o que está escolhido no seletor
+    const empPensao = imp.empDetectado || $("pdfEmp").value;
+    const mesmoEmp = !c.emp || c.emp === empPensao;
+    const lista = c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(String(x.reserva).trim()), retirar: !x.jaEntrou }));
     imp.checkins = {
-      arquivo: c.arquivo, data: c.data, total: c.total, mesmaData, mesmoEmp, ativo: mesmaData && mesmoEmp,
-      lista: c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(String(x.reserva).trim()), retirar: !x.jaEntrou }))
+      arquivo: c.arquivo, data: c.data, total: c.total, emp: c.emp, empPensao, mesmaData, mesmoEmp,
+      nenhumNaPensao: !lista.some(x => x.naPensao), ativo: mesmaData && mesmoEmp, lista
     };
   }
   if (!c) imp.checkins = null;
@@ -799,7 +802,8 @@ function renderRevisao() {
     ckHtml = `<div class="ck-box">
       <b>📥 Check-ins do dia</b> — ${esc(ck.arquivo)} · ${pl(ck.lista.length, "check-in")} de ${br(ck.data || "")}${ck.total !== null && ck.total !== ck.lista.length ? ` <span class="tag mudou">o PDF diz ${ck.total}</span>` : ""}
       ${!ck.mesmaData ? `<div class="alerta">A previsão é de <b>${br(ck.data)}</b>, mas a pensão é do café de <b>${br(imp.data)}</b>. Confira se são os PDFs certos. <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
-      ${!ck.mesmoEmp ? `<div class="alerta">A previsão é de outro empreendimento (${esc(EMP[ck.emp] || ck.emp)}). <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
+      ${!ck.mesmoEmp ? `<div class="alerta">Esta previsão de check-in é do <b>${esc(EMP[ck.emp] || ck.emp)}</b>, mas a pensão é do <b>${esc(EMP[ck.empPensao] || ck.empPensao)}</b>. <b>Nada foi retirado.</b> Envie a previsão do ${esc(EMP[ck.empPensao] || ck.empPensao)} ou clique em "✕ remover" lá em cima.</div>` : ""}
+      ${ck.mesmoEmp && ck.mesmaData && ck.nenhumNaPensao ? `<div class="alerta">Nenhuma reserva desta previsão aparece nesta pensão — confira se os dois PDFs são do mesmo empreendimento e do mesmo dia.</div>` : ""}
       <p class="hint" style="margin:4px 0 6px">☑ <b>marcado = sai do café de hoje</b> (ainda vai chegar às 14h; o café é só amanhã) · ☐ <b>desmarcado = conta no café de hoje</b>.
         ${ck.ativo ? `<b>${pl(tirados.length, "reserva")} saindo</b> (${pl(imp.retirados, "hóspede")}).` : "<b>Nada foi retirado ainda.</b>"}
         ${entraram.length ? `Quem <b>já entrou</b> de madrugada (tem nº de hospedagem) deve ficar <b>desmarcado</b>.` : ""}</p>
@@ -883,6 +887,8 @@ async function salvarImportacao() {
   localStorage.setItem("cafe-pdf-emp", emp);
   imp = null; renderRevisao();
   diaSel = data; renderTudo();
+  // a previsão de check-in vale só para esta importação: não "vaza" para a próxima (ex.: outro empreendimento)
+  checkinsDia = null; renderCheckinsStatus();
   if (await Store.aplicarImportacao(gravar_, apagar)) {
     toast(`${pl(lista.length, "apto")} salvo(s) para o café de ${br(data)}${encerradas.length + apagar.length ? ` · ${encerradas.length + apagar.length} estadia(s) encerrada(s)` : ""}.`, 4000);
     document.querySelector('nav button[data-tab="relacao"]').click();
@@ -1083,14 +1089,14 @@ $("pdfRevisao").addEventListener("change", e => {
   if (el.dataset.aus !== undefined) { imp.ausentes[+el.dataset.aus].encerrar = el.checked; return; }
   if (["cafe", "adultos", "criancas", "saida", "conferida", "reserva"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
 });
-$("pdfEmp").addEventListener("change", () => { if (imp) { prepararImportacao(); renderRevisao(); } });
+$("pdfEmp").addEventListener("change", () => { if (imp) { aplicarCheckins(true); prepararImportacao(); renderRevisao(); } });
 $("pdfRevisao").addEventListener("click", e => {
   if (!imp) return;
   if (e.target.dataset.rm !== undefined) { imp.itens.splice(+e.target.dataset.rm, 1); renderRevisao(); }
   if (e.target.id === "btnCkForcar" && imp.checkins) { imp.checkins.ativo = true; montarItens(); renderRevisao(); }
   if (e.target.id === "btnImpConfTodos") { imp.itens.forEach(i => { i.conferida = true; i.mudou = false; }); renderRevisao(); }
   if (e.target.id === "btnImpSalvar") salvarImportacao();
-  if (e.target.id === "btnImpCancelar") { imp = null; renderRevisao(); }
+  if (e.target.id === "btnImpCancelar") { imp = null; checkinsDia = null; renderCheckinsStatus(); renderRevisao(); }
 });
 
 // formulário de reserva
