@@ -497,6 +497,54 @@ async function interpretarListagem(doc, pdfjs) {
   }));
   return { pessoas, dataTitulo, diaria: null, totalPdf, emp };
 }
+// "RELATÓRIO DE PREVISÃO DE CHECK-IN/CHECK-OUT": quem entra no dia (pelo nº da RESERVA).
+// Quem já tem nº de hospedagem (ou entrou antes do meio-dia) já está no hotel; os demais chegam às 14h.
+async function interpretarCheckins(doc) {
+  let emp = null, data = null, total = null, cols = null;
+  const D = /^\d{2}\/\d{2}\/\d{4}$/, H = /^\d{2}:\d{2}(:\d{2})?$/;
+  const marcos = [], linhas = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    const itens = tc.items.filter(i => i.str && i.str.trim()).map(i => ({ x: i.transform[4], y: i.transform[5], s: i.str.replace(/\s+/g, " ").trim() }));
+    for (const it of itens) {
+      const T = semAcento(it.s); let m;
+      if (!emp && /^9006\b/.test(T)) emp = "9006";
+      if (!emp && T.includes("MADERO")) emp = "madero";
+      if (!data && (m = T.replace(/\s/g, "").match(/ENTRADASEM:?(\d{2}\/\d{2}\/\d{4})/))) data = parseData(m[1]);
+      if (/^CHECK-?INS$/.test(T.replace(/\s/g, ""))) marcos.push({ p, y: it.y, secao: "in" });
+      if (/^CHECK-?OUTS$/.test(T.replace(/\s/g, ""))) marcos.push({ p, y: it.y, secao: "out" });
+      if (total === null && /^TOTAL CHECK-?INS/.test(T)) {
+        const n = itens.find(i => /^\d+$/.test(i.s) && Math.abs(i.y - it.y) < 3 && i.x > it.x);
+        if (n) total = +n.s;
+      }
+    }
+    // colunas pelo cabeçalho (repete em cada página)
+    const cab = nome => itens.find(i => semAcento(i.s) === nome);
+    const hHosp = cab("HOSPEDAGEM"), hEnt = cab("ENTRADA"), hSai = cab("SAIDA"), hUH = cab("UH"), hTit = itens.find(i => semAcento(i.s).startsWith("TITULAR"));
+    if (hHosp && hEnt && hSai && hUH) cols = { hosp: hHosp.x, ent: hEnt.x, sai: hSai.x, uh: hUH.x, tit: hTit ? hTit.x : hSai.x + 40 };
+    if (!cols) continue;
+    // a linha de totais do rodapé ("Total Check-Ins: 13 ... Total Crianças: 0") não faz parte de nenhuma reserva
+    const yTotais = itens.filter(i => /^TOTAL\b/.test(semAcento(i.s))).map(i => i.y);
+    const linhaTotal = i => yTotais.some(y => Math.abs(i.y - y) < 3);
+    const ancoras = itens.filter(i => /^\d{3,7}$/.test(i.s) && i.x < cols.hosp - 5 && i.y < (hHosp ? hHosp.y : Infinity) && !linhaTotal(i)).sort((a, b) => b.y - a.y);
+    ancoras.forEach((a, k) => {
+      const prox = ancoras[k + 1], limite = prox ? prox.y + 3 : -Infinity;
+      const naCol = (x0, x1) => itens.filter(i => i.x >= x0 && i.x < x1 && i.y <= a.y + 3 && i.y > limite && !linhaTotal(i));
+      const hosp = naCol(cols.hosp - 10, cols.ent - 15).find(i => /^\d+$/.test(i.s) && Math.abs(i.y - a.y) < 3);
+      const ent = naCol(cols.ent - 15, cols.sai - 10), dEnt = ent.find(i => D.test(i.s)), hEnt = ent.find(i => H.test(i.s));
+      const uh = naCol(cols.uh - 20, cols.uh + 40).map(i => i.s.match(/^(\d{2,5})\b/)).find(Boolean);
+      const nome = naCol(cols.tit - 15, cols.uh - 20).sort((x, y) => y.y - x.y || x.x - y.x).map(i => i.s).join(" ");
+      linhas.push({ p, y: a.y, reserva: a.s, hosp: hosp ? hosp.s : "", uh: uh ? uh[1] : "", nome: nome.toLocaleUpperCase("pt-BR"),
+        entrada: dEnt ? parseData(dEnt.s) : null, hora: hEnt ? hEnt.s.slice(0, 5) : "" });
+    });
+  }
+  // só a seção "Check-Ins" (se o relatório também trouxer "Check-Outs", eles ficam de fora)
+  const ordem = (a, b) => a.p - b.p || b.y - a.y;
+  marcos.sort(ordem);
+  const secaoDe = l => { let s = "in"; for (const m of marcos) if (ordem(m, l) <= 0) s = m.secao; return s; };
+  const checkins = linhas.filter(l => secaoDe(l) === "in").map(l => ({ ...l, jaEntrou: !!l.hosp || (!!l.hora && l.hora < "12:00") }));
+  return { emp, data, total, checkins };
+}
 // "CONTROLE DE PENSÃO" (relatório antigo): devolve as linhas (itens de texto agrupados pela altura)
 async function linhasDoDoc(doc) {
   const linhas = [];
@@ -594,36 +642,91 @@ function agruparPorApto(pessoas) {
   }).sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
 }
 
-let imp = null; // importação em conferência
+let imp = null;          // importação em conferência (PDF da pensão)
+let checkinsDia = null;  // PDF de Previsão de Check-in do dia (opcional)
+// Recebe um ou mais PDFs e descobre sozinho qual é qual (pensão ou previsão de check-in)
+async function processarPdfs(files) {
+  const lista = [...(files || [])].filter(Boolean);
+  // a previsão de check-in primeiro, para já filtrar a pensão quando ela chegar
+  const ehCheckinNome = f => /CHECK.?IN|PREVIS/i.test(f.name);
+  lista.sort((a, b) => ehCheckinNome(b) - ehCheckinNome(a));
+  for (const f of lista) await processarPdf(f);
+}
 async function processarPdf(file) {
   if (!file) return;
   if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { toast("Escolha um arquivo PDF."); return; }
-  imp = null; $("pdfRevisao").innerHTML = '<p class="hint">Lendo o PDF…</p>';
+  const aviso = html => { $("pdfRevisao").innerHTML = html; };
+  if (!imp) aviso('<p class="hint">Lendo o PDF…</p>');
   try {
     const { pdfjs, doc } = await abrirPdf(file);
-    // descobre o formato pela 1ª página: "Listagem para Café/Pensão" (novo) ou "Controle de Pensão" (antigo)
+    // descobre o formato pela 1ª página
     const tc1 = await (await doc.getPage(1)).getTextContent();
-    const ehListagem = semAcento(tc1.items.map(i => i.str).join("")).replace(/\s/g, "").includes("LISTAGEMPARACAFE");
+    const txt1 = semAcento(tc1.items.map(i => i.str).join("")).replace(/\s/g, "");
+    if (txt1.includes("PREVISAODECHECK-IN") || txt1.includes("PREVISAODECHECKIN")) {
+      const c = await interpretarCheckins(doc);
+      if (!c.checkins.length) { toast("Não encontrei check-ins nesse PDF de previsão.", 4000); return; }
+      checkinsDia = { arquivo: file.name, ...c };
+      renderCheckinsStatus();
+      if (imp) { aplicarCheckins(true); renderRevisao(); }
+      else aviso(`<p class="hint">✓ Previsão de check-in lida: <b>${c.checkins.length} check-ins</b> de ${br(c.data || "")}. Agora envie o PDF da pensão (Controle de Pensão ou Listagem).</p>`);
+      return;
+    }
+    const ehListagem = txt1.includes("LISTAGEMPARACAFE");
     const r = ehListagem ? await interpretarListagem(doc, pdfjs) : interpretarPdf(await linhasDoDoc(doc));
     if (!r.pessoas.length) {
-      $("pdfRevisao").innerHTML = '<div class="alerta">Não encontrei hóspedes neste PDF. Use a <b>Listagem para Café/Pensão</b> (ou o Controle de Pensão) do sistema do hotel.</div>';
+      aviso('<div class="alerta">Não encontrei hóspedes neste PDF. Use a <b>Listagem para Café/Pensão</b>, o <b>Controle de Pensão</b> ou a <b>Previsão de Check-in</b> do sistema do hotel.</div>');
       return;
     }
     if (r.emp && EMP[r.emp]) $("pdfEmp").value = r.emp;   // o PDF diz de qual empreendimento é
     imp = {
       arquivo: file.name, formato: ehListagem ? "Listagem para Café/Pensão" : "Controle de Pensão", empDetectado: r.emp || null,
       data: r.dataTitulo || (r.diaria ? addDays(r.diaria, 1) : addDays(hoje(), 1)),
-      // conferência com o total do PDF: conta só quem o PDF marca com café (os da regra 20208 ficam à parte)
-      totalPdf: r.totalPdf, simLidos: r.pessoas.filter(p => p.cafe && !p.cafeRegra).length,
-      pelaRegra: r.pessoas.filter(p => p.cafeRegra).length, hospedesLidos: r.pessoas.length,
-      itens: agruparPorApto(r.pessoas).map(i => ({ ...i, pdf: { ...i } })) // guarda o que veio do PDF
+      totalPdf: r.totalPdf, pessoasOrig: r.pessoas, itens: []
     };
-    prepararImportacao();
+    aplicarCheckins(true);
     renderRevisao();
   } catch (e) {
     console.error(e);
-    $("pdfRevisao").innerHTML = `<div class="alerta">Não consegui ler o PDF: ${esc(e.message || e)}. Verifique a internet e tente de novo.</div>`;
+    aviso(`<div class="alerta">Não consegui ler o PDF: ${esc(e.message || e)}. Verifique a internet e tente de novo.</div>`);
   }
+}
+// Liga a previsão de check-in à pensão: quem ainda vai chegar (sem hospedagem, entrada às 14h)
+// sai da relação do café deste dia — o café deles é só amanhã. Cruzamento pelo nº da RESERVA.
+function aplicarCheckins(recalcular) {
+  if (!imp) return;
+  const c = checkinsDia;
+  if (c && recalcular) {
+    const reservasPensao = new Set(imp.pessoasOrig.map(p => String(p.reserva).trim()));
+    const mesmaData = !c.data || c.data === imp.data;
+    const mesmoEmp = !c.emp || !imp.empDetectado || c.emp === imp.empDetectado;
+    imp.checkins = {
+      arquivo: c.arquivo, data: c.data, total: c.total, mesmaData, mesmoEmp, ativo: mesmaData && mesmoEmp,
+      lista: c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(String(x.reserva).trim()), retirar: !x.jaEntrou }))
+    };
+  }
+  if (!c) imp.checkins = null;
+  montarItens();
+}
+// (re)monta os aptos da conferência a partir das pessoas do PDF, tirando os check-ins marcados;
+// aptos que já estavam na tela mantêm o que foi editado
+function montarItens() {
+  const ck = imp.checkins;
+  const tirar = new Set(ck && ck.ativo ? ck.lista.filter(x => x.retirar).map(x => String(x.reserva).trim()) : []);
+  const pessoas = imp.pessoasOrig.filter(p => !tirar.has(String(p.reserva).trim()));
+  // conferência com o total do PDF: conta só quem o PDF marca com café (os da regra 20208 ficam à parte)
+  imp.simLidos = pessoas.filter(p => p.cafe && !p.cafeRegra).length;
+  imp.pelaRegra = pessoas.filter(p => p.cafeRegra).length;
+  imp.hospedesLidos = pessoas.length;
+  imp.retirados = imp.pessoasOrig.length - pessoas.length;
+  const anteriores = new Map(imp.itens.map(i => [i.pdf.apto + "|" + i.pdf.reserva, i]));
+  imp.itens = agruparPorApto(pessoas).map(i => anteriores.get(i.apto + "|" + i.reserva) || { ...i, pdf: { ...i } });
+  prepararImportacao(false);
+}
+function renderCheckinsStatus() {
+  const el = $("ckStatus"); if (!el) return;
+  el.innerHTML = checkinsDia
+    ? `✓ <b>${esc(checkinsDia.arquivo)}</b> — ${checkinsDia.checkins.length} check-ins de ${br(checkinsDia.data || "")} <button class="linkbtn" id="btnTirarCk" type="button" style="color:var(--danger);padding:2px 6px">✕ remover</button>`
+    : "";
 }
 // Procura a mesma estadia já cadastrada: mesmo empreendimento + nº da reserva + apto
 function acharEstadia(emp, reserva, apto) {
@@ -637,9 +740,11 @@ function acharEstadia(emp, reserva, apto) {
 //  - acompanhante e observação: valem os que vocês já digitaram
 //  - café: se já estava COM café, continua COM café mesmo que o PDF diga NÃO
 //  - saída: se já foi confirmada (ex.: dia 29), é mantida; senão vira o dia deste PDF
-function prepararImportacao() {
+function prepararImportacao(tudo = true) {
   const emp = $("pdfEmp").value, data = imp.data, ontem = addDays(data, -1);
   for (const i of imp.itens) {
+    if (!tudo && i._pronto) continue;   // apto que já estava na tela: mantém o que foi editado
+    i._pronto = true;
     const p = i.pdf, ex = acharEstadia(emp, p.reserva, p.apto);
     Object.assign(i, { apto: p.apto, reserva: p.reserva, hospede: p.hospede, acompanhante: p.acompanhante, adultos: p.adultos, criancas: p.criancas, cafe: p.cafe, obs: p.obs });
     i.exId = ex ? ex.id : null; i.cafeMantido = false;
@@ -679,6 +784,23 @@ function renderRevisao() {
   if (imp.totalPdf !== null) aviso = imp.totalPdf === imp.simLidos
     ? `<span class="okb">✓ O PDF diz ${imp.totalPdf} cafés e foram lidos ${imp.simLidos}.${regraTxt}</span>`
     : `<div class="alerta">Atenção: o PDF diz <b>${imp.totalPdf}</b> cafés, mas foram lidos <b>${imp.simLidos}</b>. Confira a lista antes de salvar.${regraTxt}</div>`;
+  // caixa dos check-ins do dia (PDF de previsão)
+  const ck = imp.checkins;
+  let ckHtml;
+  if (ck) {
+    const tirados = ck.lista.filter(x => x.retirar), entraram = ck.lista.filter(x => x.jaEntrou);
+    const linha = (x, n) => `<label class="chk ck-linha"><input type="checkbox" data-ck="${n}"${x.retirar ? " checked" : ""}${ck.ativo ? "" : " disabled"}>
+      <span>Apto <b>${esc(x.uh || "?")}</b> · Res. ${esc(x.reserva)} · ${esc(x.nome || "—")} · entrada ${esc(x.hora || "?")}${x.jaEntrou ? ` <span class="tag ok-tag">já entrou${x.hosp ? " · hosp. " + esc(x.hosp) : ""}</span>` : ""}${x.naPensao ? "" : " <small>(não está na pensão)</small>"}</span></label>`;
+    ckHtml = `<div class="ck-box">
+      <b>📥 Check-ins do dia</b> — ${esc(ck.arquivo)} · ${pl(ck.lista.length, "check-in")} de ${br(ck.data || "")}${ck.total !== null && ck.total !== ck.lista.length ? ` <span class="tag mudou">o PDF diz ${ck.total}</span>` : ""}
+      ${!ck.mesmaData ? `<div class="alerta">A previsão é de <b>${br(ck.data)}</b>, mas a pensão é do café de <b>${br(imp.data)}</b>. Confira se são os PDFs certos. <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
+      ${!ck.mesmoEmp ? `<div class="alerta">A previsão é de outro empreendimento (${esc(EMP[ck.emp] || ck.emp)}). <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
+      <p class="hint" style="margin:4px 0 6px">Marcados = <b>retirados da relação deste dia</b>: ainda vão chegar às 14h, então o café deles é só amanhã.
+        ${ck.ativo ? `<b>${pl(tirados.length, "reserva")} retirada(s)</b> (${pl(imp.retirados, "hóspede")}).` : "<b>Nada foi retirado ainda.</b>"}
+        ${entraram.length ? `Quem <b>já entrou</b> de madrugada (tem nº de hospedagem) fica no café — desmarcado.` : ""}</p>
+      <div class="ck-lista">${ck.lista.map(linha).join("")}</div>
+    </div>`;
+  } else ckHtml = `<p class="hint">💡 Envie também o <b>PDF de Previsão de Check-in do dia</b> (quadro azul acima) para tirar da relação quem ainda vai chegar às 14h.</p>`;
   el.innerHTML = `
     <div class="row rev-head">
       <label>Data do café<input type="date" id="impData" value="${imp.data}"></label>
@@ -687,6 +809,7 @@ function renderRevisao() {
         <br>${imp.itens.length - existentes} nova(s) ·<b>${existentes} já cadastrada(s)</b> (mantém acompanhantes, observações e café)${mantidos ? ` · <b>${mantidos} com café mantido</b>` : ""}</div>
       ${aviso}
     </div>
+    ${ckHtml}
     <div class="row" style="align-items:center;margin-bottom:8px">
       <span><span class="okmark">✓</span><b>${conferidas}</b> de ${imp.itens.length} conferido(s)${mudaram ? ` · <span class="tag mudou">${mudaram} mudou(aram) no PDF — conferir de novo</span>` : ""}</span>
       <button class="btn-conf" id="btnImpConfTodos" type="button">✓ Marcar todos como conferidos</button>
@@ -905,10 +1028,18 @@ $("btnCopiar").onclick = async () => {
 // importação de PDF
 for (const k in EMP) $("pdfEmp").add(new Option(EMP[k], k));
 if (EMP[localStorage.getItem("cafe-pdf-emp")]) $("pdfEmp").value = localStorage.getItem("cafe-pdf-emp");
-$("pdfFile").onchange = e => { processarPdf(e.target.files[0]); e.target.value = ""; };
-["dragenter", "dragover"].forEach(ev => $("pdfDrop").addEventListener(ev, e => { e.preventDefault(); $("pdfDrop").classList.add("over"); }));
-["dragleave", "drop"].forEach(ev => $("pdfDrop").addEventListener(ev, e => { e.preventDefault(); $("pdfDrop").classList.remove("over"); }));
-$("pdfDrop").addEventListener("drop", e => { e.stopPropagation(); irParaImportacao(); processarPdf(e.dataTransfer.files[0]); });
+// dois quadros (pensão e previsão de check-in); os dois aceitam qualquer um dos PDFs, e vários de uma vez
+for (const [zona, input] of [["pdfDrop", "pdfFile"], ["ckDrop", "ckFile"]]) {
+  $(input).onchange = e => { processarPdfs(e.target.files); e.target.value = ""; };
+  ["dragenter", "dragover"].forEach(ev => $(zona).addEventListener(ev, e => { e.preventDefault(); $(zona).classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => $(zona).addEventListener(ev, e => { e.preventDefault(); $(zona).classList.remove("over"); }));
+  $(zona).addEventListener("drop", e => { e.stopPropagation(); irParaImportacao(); processarPdfs(e.dataTransfer.files); });
+}
+$("ckStatus").addEventListener("click", e => {
+  if (e.target.id !== "btnTirarCk") return;
+  checkinsDia = null; renderCheckinsStatus();
+  if (imp) { aplicarCheckins(false); renderRevisao(); }
+});
 function irParaImportacao() {
   document.querySelector('nav button[data-tab="reservas"]').click();
   $("cardPdf").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -918,10 +1049,10 @@ $("btnImportarPdf").onclick = () => { irParaImportacao(); $("pdfFile").click(); 
 // soltar o PDF em qualquer lugar da página também funciona
 window.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
 window.addEventListener("drop", e => {
-  const f = e.dataTransfer?.files?.[0]; if (!f) return;
+  const fs = e.dataTransfer?.files; if (!fs || !fs.length) return;
   e.preventDefault();
   if (!$("login").hidden) { toast("Entre no sistema antes de importar o PDF."); return; }
-  irParaImportacao(); processarPdf(f);
+  irParaImportacao(); processarPdfs(fs);
 });
 $("pdfRevisao").addEventListener("input", e => {
   const el = e.target; if (!imp || el.dataset.i === undefined) return;
@@ -941,7 +1072,8 @@ $("pdfRevisao").addEventListener("input", e => {
 });
 $("pdfRevisao").addEventListener("change", e => {
   const el = e.target; if (!imp) return;
-  if (el.id === "impData") { if (el.value) { imp.data = el.value; prepararImportacao(); renderRevisao(); } return; }
+  if (el.id === "impData") { if (el.value) { imp.data = el.value; aplicarCheckins(true); prepararImportacao(); renderRevisao(); } return; }
+  if (el.dataset.ck !== undefined && imp.checkins) { imp.checkins.lista[+el.dataset.ck].retirar = el.checked; montarItens(); renderRevisao(); return; }
   if (el.dataset.aus !== undefined) { imp.ausentes[+el.dataset.aus].encerrar = el.checked; return; }
   if (["cafe", "adultos", "criancas", "saida", "conferida", "reserva"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
 });
@@ -949,6 +1081,7 @@ $("pdfEmp").addEventListener("change", () => { if (imp) { prepararImportacao(); 
 $("pdfRevisao").addEventListener("click", e => {
   if (!imp) return;
   if (e.target.dataset.rm !== undefined) { imp.itens.splice(+e.target.dataset.rm, 1); renderRevisao(); }
+  if (e.target.id === "btnCkForcar" && imp.checkins) { imp.checkins.ativo = true; montarItens(); renderRevisao(); }
   if (e.target.id === "btnImpConfTodos") { imp.itens.forEach(i => { i.conferida = true; i.mudou = false; }); renderRevisao(); }
   if (e.target.id === "btnImpSalvar") salvarImportacao();
   if (e.target.id === "btnImpCancelar") { imp = null; renderRevisao(); }
