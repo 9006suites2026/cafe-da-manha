@@ -74,6 +74,46 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const $ = id => document.getElementById(id);
 const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 function toast(msg, ms = 2400) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms); }
+// Janela de confirmação no estilo do site (no lugar das caixas cinzas do navegador).
+// Devolve uma Promise: true = confirmou, false = cancelou. "digitar" exige digitar uma palavra antes.
+function perguntar({ titulo, texto = "", ok = "Confirmar", cancelar = "Cancelar", perigo = false, icone = "pergunta", digitar = "" }) {
+  return new Promise(resolve => {
+    const fundo = document.createElement("div");
+    fundo.className = "dlg-fundo";
+    const linhas = String(texto).split("\n").filter(l => l.trim())
+      .map(l => /^\s*•/.test(l) ? `<p class="item">${esc(l.replace(/^\s*•\s*/, ""))}</p>` : `<p>${esc(l)}</p>`).join("");
+    fundo.innerHTML = `<div class="dlg${perigo ? " perigo" : ""}" role="alertdialog" aria-modal="true" aria-labelledby="dlgTit">
+      <div class="dlg-ico"><svg class="i" aria-hidden="true"><use href="#i-${esc(icone)}"/></svg></div>
+      <h3 id="dlgTit">${esc(titulo)}</h3>
+      ${linhas ? `<div class="dlg-txt">${linhas}</div>` : ""}
+      ${digitar ? `<label class="dlg-dig">Para confirmar, digite <b>${esc(digitar)}</b><input autocomplete="off" spellcheck="false" aria-label="Digite ${esc(digitar)}"></label>` : ""}
+      <div class="dlg-botoes"><button type="button" class="btn sec" data-r="0">${esc(cancelar)}</button>
+        <button type="button" class="btn${perigo ? " perigoso" : ""}" data-r="1">${esc(ok)}</button></div></div>`;
+    document.body.appendChild(fundo);
+    const inp = fundo.querySelector("input"), bOk = fundo.querySelector('[data-r="1"]'), antes = document.activeElement;
+    const confere = () => { if (inp) bOk.disabled = inp.value.trim().toUpperCase() !== digitar.toUpperCase(); };
+    let feito = false;
+    const fechar = v => {
+      if (feito) return; feito = true;
+      document.removeEventListener("keydown", tecla, true);
+      fundo.classList.add("saindo"); setTimeout(() => fundo.remove(), 220);
+      if (antes && antes.focus) antes.focus();
+      resolve(v);
+    };
+    const tecla = e => {
+      if (e.key === "Escape") { e.preventDefault(); fechar(false); }
+      else if (e.key === "Enter" && !bOk.disabled && (e.target === inp || e.target === bOk || !fundo.contains(e.target))) { e.preventDefault(); fechar(true); }
+    };
+    document.addEventListener("keydown", tecla, true);
+    fundo.addEventListener("click", e => {
+      if (e.target === fundo) { fechar(false); return; }
+      const b = e.target.closest("[data-r]"); if (b && !b.disabled) fechar(b.dataset.r === "1");
+    });
+    if (inp) inp.addEventListener("input", confere);
+    confere();
+    requestAnimationFrame(() => (inp || bOk).focus());
+  });
+}
 function setStatus(tipo, txt) { const s = $("status"); s.className = "status " + tipo; s.textContent = txt; }
 
 // ---------- camada de gravação (local ou Supabase) ----------
@@ -1161,13 +1201,14 @@ async function excluirRelacao(emp, dia) {
   if (!afetadas.length && !extra) { toast("Esta relação já está vazia."); return; }
   const ontem = addDays(dia, -1);
   const soEsteDia = afetadas.filter(r => r.checkin === ontem && r.checkout === dia).length;
-  const resp = prompt(`Excluir a relação do café de ${br(dia)} do ${EMP[emp]}?\n\n` +
-    `• ${pl(afetadas.length, "apto")} sai(em) desta relação` +
-    (afetadas.length - soEsteDia ? ` (${afetadas.length - soEsteDia} continua(m) nos outros dias da estadia)` : "") +
-    (extra ? `\n• os extras do dia também são apagados` : "") +
-    `\n\nVocê poderá desfazer logo em seguida.\nPara confirmar, digite EXCLUIR:`);
-  if (resp === null) return;
-  if (resp.trim().toUpperCase() !== "EXCLUIR") { toast("Exclusão cancelada: o texto digitado não confere."); return; }
+  const sim = await perguntar({
+    titulo: `Excluir a relação de ${br(dia)}?`, icone: "lixo", perigo: true, ok: "Excluir relação", digitar: "EXCLUIR",
+    texto: `${EMP[emp]}\n• ${pl(afetadas.length, "apto")} sai(em) desta relação` +
+      (afetadas.length - soEsteDia ? ` (${afetadas.length - soEsteDia} continua(m) nos outros dias da estadia)` : "") +
+      (extra ? `\n• os extras do dia também são apagados` : "") +
+      `\nVocê poderá desfazer logo em seguida.`
+  });
+  if (!sim) return;
 
   const originais = afetadas.map(r => ({ ...r })), gravarL = [], apagar = [], criados = [];
   for (const r of afetadas) {
@@ -1227,7 +1268,8 @@ $("histAviso").addEventListener("click", async e => {
   const dia = diaSel, foto = fotoDia(dia);
   if (acao === "regravar") {
     const antes = resumo(dia).T, agora = resumoAtual(dia).T;
-    if (!confirm(`Regravar o histórico de ${br(dia)} com os dados atuais das reservas?\n\nNo histórico: ${pl(antes, "pessoa")} no café\nDados atuais: ${pl(agora, "pessoa")} no café\n\nO que está salvo hoje para este dia será substituído.`)) return;
+    if (!await perguntar({ titulo: `Regravar o histórico de ${br(dia)}?`, icone: "hist", ok: "Regravar",
+      texto: `• No histórico: ${pl(antes, "pessoa")} no café\n• Dados atuais: ${pl(agora, "pessoa")} no café\nO que está salvo para este dia será substituído pelos dados atuais.` })) return;
   }
   if (await gravarHistorico([{ dia, dados: foto }])) { toast(`Relação de ${br(dia)} salva no histórico.`); renderRelacao(); }
 });
@@ -1547,7 +1589,8 @@ $("formRes").onsubmit = async e => {
   if (orig) Object.assign(r, { conferida: !!orig.conferida, conferida_em: orig.conferida_em || null, conferida_por: orig.conferida_por || "" }); // editar não tira a marca
   if (r.checkout <= r.checkin) { toast("O check-out precisa ser depois do check-in."); return; }
   const faltam = Math.max(0, r.adultos + r.criancas - 1 - listaAcomp(r.acompanhante).length);
-  if (faltam && !confirm(`O apto ${r.apto} tem ${r.adultos + r.criancas} pessoas, mas falta o nome de ${faltam} acompanhante(s).\n\nSalvar assim mesmo?`)) {
+  if (faltam && !await perguntar({ titulo: "Falta nome de acompanhante", icone: "alerta", ok: "Salvar assim mesmo", cancelar: "Preencher nomes",
+    texto: `O apto ${r.apto} tem ${r.adultos + r.criancas} pessoas, mas falta o nome de ${faltam} acompanhante(s).` })) {
     const vazio = [...document.querySelectorAll("#fAcompBox input")].find(i => !i.value.trim()); if (vazio) vazio.focus(); return;
   }
   const editando = !!editId;
@@ -1578,7 +1621,8 @@ $("listaRes").onclick = async e => {
   }
   if (del) {
     const r = db.reservas.find(x => x.id === del);
-    if (r && confirm(`Excluir a reserva do apto ${r.apto} (${EMP[r.emp]})?`)) {
+    if (r && await perguntar({ titulo: `Excluir a reserva do apto ${r.apto}?`, icone: "lixo", perigo: true, ok: "Excluir",
+      texto: `${EMP[r.emp]}${r.hospede ? " · " + r.hospede : ""}${r.reserva ? " · Res. " + r.reserva : ""}` })) {
       db.reservas = db.reservas.filter(x => x.id !== del); renderTudo();
       if (await Store.excluirReserva(del)) toast("Reserva excluída.");
     }
@@ -1637,10 +1681,12 @@ $("fileImport").onchange = e => {
     catch (err) { toast("Arquivo de backup inválido."); return; }
     d = Object.assign(novoDB(), d);
     if (ONLINE) {
-      if (!confirm(`Enviar ${d.reservas.length} reservas deste backup para o banco? Reservas iguais (mesmo código) serão atualizadas; as outras continuam lá.`)) return;
+      if (!await perguntar({ titulo: "Enviar backup para o banco?", icone: "nuvem", ok: "Enviar backup",
+        texto: `${pl(d.reservas.length, "reserva")} neste backup.\nReservas iguais (mesmo código) serão atualizadas; as outras continuam lá.` })) return;
       if (await Store.enviarTudo(d)) { toast("Backup enviado ao banco."); agendarRecarga(); }
     } else {
-      if (!confirm(`Restaurar backup com ${d.reservas.length} reservas? Os dados atuais serão substituídos.`)) return;
+      if (!await perguntar({ titulo: "Restaurar backup?", icone: "alerta", perigo: true, ok: "Restaurar",
+        texto: `${pl(d.reservas.length, "reserva")} neste backup.\nOs dados atuais deste computador serão substituídos.` })) return;
       db = d; await gravar(); renderTudo(); toast("Backup restaurado.");
     }
   };
@@ -1648,7 +1694,8 @@ $("fileImport").onchange = e => {
 };
 $("btnMigrar").onclick = async () => {
   const local = lerLocal(); if (!local) return;
-  if (!confirm(`Enviar ao banco ${pl(local.reservas.length, "reserva")} que estavam salvas só neste navegador?`)) return;
+  if (!await perguntar({ titulo: "Enviar dados para o banco?", icone: "nuvem", ok: "Enviar",
+    texto: `${pl(local.reservas.length, "reserva")} estavam salvas só neste navegador.` })) return;
   $("btnMigrar").disabled = true;
   if (await Store.enviarTudo(local)) {
     localStorage.setItem(KEY + "-migrado-" + hoje(), localStorage.getItem(KEY));
@@ -1660,7 +1707,8 @@ $("btnMigrar").onclick = async () => {
 $("btnLimparAntigas").onclick = async () => {
   const lim = addDays(hoje(), -30), n = db.reservas.filter(r => r.checkout < lim).length;
   if (!n) { toast("Nenhuma reserva antiga para apagar."); return; }
-  if (confirm(`Apagar ${pl(n, "reserva")} com check-out antes de ${br(lim)}? Não dá para desfazer.`)) {
+  if (await perguntar({ titulo: "Apagar reservas antigas?", icone: "lixo", perigo: true, ok: "Apagar",
+    texto: `${pl(n, "reserva")} com check-out antes de ${br(lim)}.\nNão dá para desfazer. O histórico da relação de cada dia continua guardado.` })) {
     db.reservas = db.reservas.filter(r => r.checkout >= lim);
     for (const d in db.avulsos) if (d < lim) delete db.avulsos[d];
     renderTudo();
@@ -1696,7 +1744,10 @@ $("formLogin").onsubmit = async e => {
   if (error) { $("lErro").textContent = /invalid/i.test(error.message) ? "E-mail ou senha incorretos." : error.message; return; }
   $("lSenha").value = "";
 };
-$("btnSair").onclick = () => { if (confirm("Sair deste computador?")) sb.auth.signOut(); };
+$("btnSair").onclick = async () => {
+  if (await perguntar({ titulo: "Sair do sistema?", icone: "sair", ok: "Sair",
+    texto: "Você vai precisar entrar de novo com e-mail e senha neste computador." })) sb.auth.signOut();
+};
 
 async function iniciar() {
   limparForm();

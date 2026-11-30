@@ -392,6 +392,38 @@ table.rev small{color:var(--muted);font-size:11px}
 }
 @media (max-height:640px) and (max-width:860px){.login-hero .tagline,.login-hero .selos{display:none}}
 
+/* ---------- janela de confirmação (no lugar das caixas do navegador) ---------- */
+.dlg-fundo{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(20,12,7,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:dlg-fundo .25s ease both}
+.dlg-fundo.saindo{animation:dlg-fundo-sai .22s ease both}
+.dlg{position:relative;width:min(440px,100%);background:var(--card);border-radius:24px;padding:30px 26px 22px;text-align:center;color:var(--ink);
+  box-shadow:0 40px 90px -25px rgba(0,0,0,.6),0 0 0 1px rgba(234,223,206,.9);animation:dlg-entra .5s var(--spring) both}
+.dlg::before{content:"";position:absolute;left:24px;right:24px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--grad-ouro)}
+.dlg.perigo::before{background:linear-gradient(90deg,#f0a090,#c0442f)}
+.dlg-fundo.saindo .dlg{animation:dlg-sai .2s ease both}
+.dlg-ico{width:60px;height:60px;margin:0 auto 14px;border-radius:19px;display:flex;align-items:center;justify-content:center;background:var(--grad-ouro);color:#24150c;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 14px 28px -12px rgba(201,138,75,.85);animation:dlg-ico .6s var(--spring) .08s both}
+.dlg-ico .i{width:28px;height:28px}
+.dlg.perigo .dlg-ico{background:linear-gradient(135deg,#f7b9ad,#c84a35);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 14px 28px -12px rgba(178,58,44,.75)}
+.dlg h3{font-family:var(--serif);font-size:23px;font-weight:600;margin:0 0 8px;line-height:1.2}
+.dlg-txt{color:var(--muted);font-size:14.5px;line-height:1.5}
+.dlg-txt p{margin:0 0 6px}
+.dlg-txt p.item{text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:7px 12px;color:var(--ink);margin:6px 0}
+.dlg-dig{display:block;margin-top:14px;text-align:left;font-size:13px}
+.dlg-dig input{display:block;width:100%}
+.dlg-dig b{color:var(--danger);letter-spacing:.06em}
+.dlg-dig input{margin-top:5px;text-transform:uppercase;letter-spacing:.14em;font-weight:700;text-align:center;font-size:16px}
+.dlg-botoes{display:flex;gap:10px;margin-top:22px}
+.dlg-botoes .btn{flex:1;padding:12px 16px}
+.btn.perigoso{background:linear-gradient(135deg,#d65a45,#a32d20);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 18px -8px rgba(178,58,44,.75)}
+.btn.perigoso:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 14px 26px -10px rgba(178,58,44,.85)}
+.dlg .btn:disabled{cursor:not-allowed;opacity:.4;transform:none;box-shadow:none}
+@media (max-width:420px){.dlg-botoes{flex-direction:column-reverse}}
+@keyframes dlg-fundo{from{opacity:0}}
+@keyframes dlg-fundo-sai{to{opacity:0}}
+@keyframes dlg-entra{from{opacity:0;transform:translateY(18px) scale(.94)}}
+@keyframes dlg-sai{to{opacity:0;transform:translateY(8px) scale(.97)}}
+@keyframes dlg-ico{from{opacity:0;transform:scale(.5) rotate(-12deg)}}
+
 /* =====================================================================
    ANIMAÇÕES
    ===================================================================== */
@@ -675,6 +707,10 @@ table.rev small{color:var(--muted);font-size:11px}
     <symbol id="i-mais" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-baixar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></symbol>
     <symbol id="i-lixo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-sair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-alerta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-pergunta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+    <symbol id="i-nuvem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 1 0 6 17.3"/><path d="M12 13v8M8.5 16.5 12 13l3.5 3.5"/></symbol>
     <symbol id="i-arquivo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></symbol>
   </defs>
 </svg>
