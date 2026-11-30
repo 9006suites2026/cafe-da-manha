@@ -100,6 +100,9 @@ tr.foot td{font-weight:700;border-bottom:0}
 label.ck-linha{flex-direction:row;align-items:flex-start;gap:6px;font-size:13px;padding:2px 0;color:var(--ink)}
 label.ck-linha input{margin-top:3px}
 .tag.ok-tag{background:#3f8f3a}
+table.con{margin-bottom:10px}
+table.con tr.total td{font-weight:700;background:var(--soft);border-top:2px solid var(--line)}
+h3.con-tit{margin:16px 0 4px}
 .tag.ck-tag-sai{background:#f3d9d5;color:var(--danger);font-weight:600}
 .tag.ck-tag-fica{background:#dcefd5;color:#2f5f1f;font-weight:600}
 label.ck-linha.ck-sai > span{color:var(--muted)}
@@ -238,6 +241,7 @@ table.rev small{color:var(--muted);font-size:11px}
   <nav>
     <button data-tab="relacao" class="active">Relação do dia</button>
     <button data-tab="reservas">Reservas</button>
+    <button data-tab="consumo">Consumo</button>
     <button data-tab="config">Pedido padaria & backup</button>
     <button class="linkbtn" id="btnSair" hidden>Sair</button>
   </nav>
@@ -356,6 +360,22 @@ table.rev small{color:var(--muted);font-size:11px}
 </section>
 
 <!-- ============ CONFIG ============ -->
+<!-- ============ CONSUMO DO PERÍODO ============ -->
+<section class="tab" id="tab-consumo">
+  <div class="card">
+    <h2>📊 Consumo do café por período</h2>
+    <p class="hint" style="margin-top:0">Solte o <b>Controle de Pensão do período</b> (ex.: 24 a 30/11) e, de preferência, a <b>Previsão de Check-in do mesmo período</b>.
+      O sistema separa os dias e aplica as mesmas regras do dia a dia: <b>reserva a partir de 20208 = COM café, abaixo = SEM</b>, e quem chegou à tarde só toma café no dia seguinte.
+      <b>Não altera as reservas</b> — é só para conferência e consumo. Faça um empreendimento de cada vez (os dois aparecem juntos no final).</p>
+    <div class="row">
+      <label>Empreendimento<select id="conEmp"></select></label>
+      <label class="drop" id="conDrop"><span>📄 <b>Controle de Pensão do período</b> + <b>Previsão de Check-in</b> (opcional)<br><small>arraste os PDFs aqui ou <u>clique para escolher</u></small></span>
+        <input type="file" id="conFile" accept="application/pdf,.pdf" multiple hidden></label>
+    </div>
+    <div id="conResultado"></div>
+  </div>
+</section>
+
 <section class="tab" id="tab-config">
   <div class="card">
     <h2>Itens do pedido à padaria (quantidade por pessoa)</h2>

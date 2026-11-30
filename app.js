@@ -350,8 +350,10 @@ function renderRelatorio() {
     O café conta da manhã seguinte ao check-in até a manhã do check-out. Hóspedes "SEM CAFÉ" aparecem só para conferência e não entram no total.</div>`;
   $("relatorio").innerHTML = h;
 }
-function imprimirRelacao() { renderRelatorio(); window.print(); }
-window.addEventListener("beforeprint", renderRelatorio); // também funciona com Ctrl+P
+let imprimindoConsumo = false;
+function imprimirRelacao() { imprimindoConsumo = false; renderRelatorio(); window.print(); }
+window.addEventListener("beforeprint", () => { if (!imprimindoConsumo) renderRelatorio(); }); // também funciona com Ctrl+P
+window.addEventListener("afterprint", () => { if (imprimindoConsumo) { imprimindoConsumo = false; renderRelatorio(); } });
 
 // =====================================================================
 //  IMPORTAÇÃO DO PDF "CONTROLE DE PENSÃO" (lido no navegador com pdf.js)
@@ -590,16 +592,20 @@ function celulas(l, cols) {
   return out;
 }
 function interpretarPdf(linhas) {
-  let cols = null, dataTitulo = null, diaria = null, totalPdf = null, proximaTemTotal = false;
-  const pessoas = [];
+  let cols = null, dataTitulo = null, dataFim = null, diaria = null, totalPdf = null, proximaTemTotal = false, proximaTotalDia = false;
+  const pessoas = [], totalPorDia = {}, secoes = [];
   for (const l of linhas) {
     const t = juntar(l.itens), T = semAcento(t);
     let m;
     // quadro do topo: "CAFÉ DA MANHÃ  ALMOÇO  JANTAR" e, na linha de baixo, "26  00  00"
     if (proximaTemTotal) { proximaTemTotal = false; if (totalPdf === null && (m = t.match(/(\d+)/))) { totalPdf = +m[1]; continue; } } // (a linha começa com o ícone da xícara)
+    // rodapé de cada página: "REFEIÇÕES DO DIA" e, na linha de baixo, "28  00  00" (total daquele dia)
+    if (proximaTotalDia) { proximaTotalDia = false; if ((m = t.match(/^\s*(\d+)\b/)) && diaria) { totalPorDia[diaria] = +m[1]; continue; } }
     if (!cols && T.startsWith("CAFE DA MANHA") && T.includes("ALMOCO")) { proximaTemTotal = true; continue; }
-    if (!dataTitulo && (m = T.match(/CONTROLE DE PENSAO\s*-\s*(\d{2}\/\d{2}\/\d{4})/))) { dataTitulo = parseData(m[1]); continue; }
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(t)) { diaria = parseData(t); continue; }
+    if (!dataTitulo && (m = T.match(/CONTROLE DE PENSAO\s*-\s*(\d{2}\/\d{2}\/\d{4})(?:\s*-\s*(\d{2}\/\d{2}\/\d{4}))?/))) { dataTitulo = parseData(m[1]); dataFim = m[2] ? parseData(m[2]) : dataTitulo; continue; }
+    // relatório de vários dias: cada seção começa com a data do café ("24/11/2026", "25/11/2026"...)
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(t)) { diaria = parseData(t); if (!secoes.includes(diaria)) secoes.push(diaria); continue; }
+    if (T === "REFEICOES DO DIA") { proximaTotalDia = true; continue; }
     if (T.includes("HOSPEDE") && T.includes("RESERVA") && T.includes("CAFE")) {
       cols = {};
       for (const it of l.itens) { const k = COLS[semAcento(it.s).split(" ")[0]]; if (k && cols[k] === undefined) cols[k] = it.x; }
@@ -607,7 +613,7 @@ function interpretarPdf(linhas) {
     }
     if (!cols) continue;
     const c = celulas(l, cols);
-    if (T.startsWith("REFEICOES DO DIA")) { if (totalPdf === null && /^\d+$/.test(c.cafe || "")) totalPdf = +c.cafe; continue; }
+    if (T.startsWith("REFEICOES DO DIA")) { if (/^\d+$/.test(c.cafe || "")) { if (diaria) totalPorDia[diaria] = +c.cafe; if (totalPdf === null) totalPdf = +c.cafe; } continue; }
     const cafe = semAcento(c.cafe);
     if (!c.hospede || !/^\d+$/.test(c.reserva || "") || !/^(SIM|NAO)$/.test(cafe)) continue;
     const uh = (c.uh || "").match(/^(\S+)\s*-\s*(.*)$/);
@@ -615,9 +621,12 @@ function interpretarPdf(linhas) {
     // cafeRegra guarda quando a regra muda o que o PDF dizia: "com" (PDF dizia NÃO) ou "sem" (PDF dizia SIM).
     const pdfSim = cafe === "SIM", regra = regraCafe(c.reserva), final = regra === null ? pdfSim : regra;
     pessoas.push({ nome: c.hospede, faixa: c.faixa || "", apto: uh ? uh[1] : (c.uh || ""), tipo: uh ? uh[2] : "", reserva: c.reserva,
-      cafe: final, cafePdf: pdfSim, regra, cafeRegra: final === pdfSim ? false : (final ? "com" : "sem") });
+      cafe: final, cafePdf: pdfSim, regra, cafeRegra: final === pdfSim ? false : (final ? "com" : "sem"), dia: diaria });
   }
-  return { pessoas, dataTitulo, diaria, totalPdf };
+  // um dia só: vale a data do título (como sempre foi). Vários dias: cada pessoa fica no dia da sua seção.
+  const multi = secoes.length > 1;
+  if (!multi) for (const p of pessoas) p.dia = dataTitulo || p.dia;
+  return { pessoas, dataTitulo, dataFim, diaria, totalPdf, multi, dias: multi ? secoes.slice().sort() : [dataTitulo || diaria].filter(Boolean), totalPorDia };
 }
 // Agrupa os hóspedes por apto + reserva: o primeiro com nome é o titular, os demais são acompanhantes
 function agruparPorApto(pessoas) {
@@ -695,12 +704,28 @@ async function processarPdf(file) {
       data: r.dataTitulo || (r.diaria ? addDays(r.diaria, 1) : addDays(hoje(), 1)),
       totalPdf: r.totalPdf, pessoasOrig: r.pessoas, itens: []
     };
-    aplicarCheckins(true);
+    if (r.multi) {
+      // PDF de VÁRIOS dias: a relação do café é de um dia só — importa um dia por vez (nunca soma os dias)
+      Object.assign(imp, { multiDias: r.dias, totalPorDia: r.totalPorDia, pessoasTodas: r.pessoas, periodo: [r.dataTitulo, r.dataFim] });
+      const padrao = r.dias.includes(addDays(hoje(), 1)) ? addDays(hoje(), 1) : r.dias.includes(hoje()) ? hoje() : r.dias[r.dias.length - 1];
+      selecionarDiaPdf(padrao);
+    } else aplicarCheckins(true);
     renderRevisao();
   } catch (e) {
     console.error(e);
     aviso(`<div class="alerta">Não consegui ler o PDF: ${esc(e.message || e)}. Verifique a internet e tente de novo.</div>`);
   }
+}
+// Em PDF de vários dias: escolhe qual dia vai para a relação do café
+function selecionarDiaPdf(dia) {
+  imp.data = dia;
+  if (imp.pessoasTodas) {
+    imp.pessoasOrig = imp.pessoasTodas.filter(p => p.dia === dia);
+    imp.totalPdf = imp.totalPorDia[dia] ?? null;
+    imp.itens = [];   // outro dia = outra lista
+  }
+  aplicarCheckins(true);
+  prepararImportacao();
 }
 // Liga a previsão de check-in à pensão: quem ainda vai chegar (sem hospedagem, entrada às 14h)
 // sai da relação do café deste dia — o café deles é só amanhã. Cruzamento pelo nº da RESERVA.
@@ -830,9 +855,14 @@ function renderRevisao() {
       <div class="ck-lista">${ck.lista.map(linha).join("")}</div>
     </div>`;
   } else ckHtml = `<p class="hint">💡 Envie também o <b>PDF de Previsão de Check-in do dia</b> (quadro azul acima) para tirar da relação quem ainda vai chegar às 14h.</p>`;
-  el.innerHTML = `
+  const multiHtml = imp.multiDias ? `<div class="alerta" style="margin:10px 0 0">
+      <b>Este PDF tem ${imp.multiDias.length} dias</b> (${br(imp.periodo[0])} a ${br(imp.periodo[1])}). A relação do café é de <b>um dia por vez</b> — escolha o dia abaixo
+      (os outros dias não são somados). Para ver o consumo do período inteiro, use a aba <b>Consumo</b>.</div>` : "";
+  el.innerHTML = `${multiHtml}
     <div class="row rev-head">
-      <label>Data do café<input type="date" id="impData" value="${imp.data}"></label>
+      ${imp.multiDias
+        ? `<label>Dia do café (do PDF)<select id="impDia">${imp.multiDias.map(d => `<option value="${d}"${d === imp.data ? " selected" : ""}>${diaSemana(d)} ${br(d)}</option>`).join("")}</select></label>`
+        : `<label>Data do café<input type="date" id="impData" value="${imp.data}"></label>`}
       <div class="hint" style="margin:0;flex:1"><b>${esc(imp.arquivo)}</b> · ${esc(imp.formato || "")}${imp.empDetectado ? ` · <b>${esc(EMP[imp.empDetectado] || "")}</b> (detectado no PDF)` : ""}<br>${imp.hospedesLidos} hóspedes lidos → ${pl(imp.itens.length, "apto")} ·
         <b>${pl(pessoasCafe, "pessoa")} com café</b>${semNomeTotal ? ` · <b>${semNomeTotal} acompanhante(s) sem nome</b> (campos em amarelo)` : ""}
         <br>${imp.itens.length - existentes} nova(s) ·<b>${existentes} já cadastrada(s)</b> (mantém acompanhantes, observações e café)${mantidos ? ` · <b>${mantidos} com café mantido</b>` : ""}</div>
@@ -1085,6 +1115,7 @@ window.addEventListener("drop", e => {
   const fs = e.dataTransfer?.files; if (!fs || !fs.length) return;
   e.preventDefault();
   if (!$("login").hidden) { toast("Entre no sistema antes de importar o PDF."); return; }
+  if ($("tab-consumo").classList.contains("active")) { processarConsumo(fs); return; }   // na aba Consumo, vai para o consumo
   irParaImportacao(); processarPdfs(fs);
 });
 $("pdfRevisao").addEventListener("input", e => {
@@ -1109,6 +1140,7 @@ $("pdfRevisao").addEventListener("input", e => {
 $("pdfRevisao").addEventListener("change", e => {
   const el = e.target; if (!imp) return;
   if (el.id === "impData") { if (el.value) { imp.data = el.value; aplicarCheckins(true); prepararImportacao(); renderRevisao(); } return; }
+  if (el.id === "impDia") { selecionarDiaPdf(el.value); renderRevisao(); return; }
   if (el.dataset.ck !== undefined && imp.checkins) { imp.checkins.lista[+el.dataset.ck].retirar = el.checked; montarItens(); renderRevisao(); return; }
   if (el.dataset.aus !== undefined) { imp.ausentes[+el.dataset.aus].encerrar = el.checked; return; }
   if (["cafe", "adultos", "criancas", "saida", "conferida", "reserva"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
@@ -1122,6 +1154,111 @@ $("pdfRevisao").addEventListener("click", e => {
   if (e.target.id === "btnImpSalvar") salvarImportacao();
   if (e.target.id === "btnImpCancelar") { imp = null; checkinsDia = null; renderCheckinsStatus(); renderRevisao(); }
 });
+
+// =====================================================================
+//  CONSUMO DO PERÍODO (PDF de vários dias) — só calcula, não altera as reservas
+// =====================================================================
+const consumo = {};   // empreendimento -> { pensao: {arquivo, r}, ck: {arquivo, c} }
+async function processarConsumo(files) {
+  const emp = $("conEmp").value;
+  for (const file of [...(files || [])]) {
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") continue;
+    $("conResultado").innerHTML = '<p class="hint">Lendo o PDF…</p>';
+    try {
+      const { pdfjs, doc } = await abrirPdf(file);
+      const tc1 = await (await doc.getPage(1)).getTextContent();
+      const txt1 = semAcento(tc1.items.map(i => i.str).join("")).replace(/\s/g, "");
+      if (txt1.includes("PREVISAODECHECK")) {
+        const c = await interpretarCheckins(doc);
+        const z = (consumo[c.emp && EMP[c.emp] ? c.emp : emp] ||= {});
+        if (z.ck) {   // várias previsões (ex.: uma por dia) se somam
+          const chave = x => x.reserva + "|" + x.entrada;
+          const ja = new Set(z.ck.c.checkins.map(chave));
+          z.ck = { arquivo: z.ck.arquivo + " + " + file.name, c: { ...z.ck.c, checkins: z.ck.c.checkins.concat(c.checkins.filter(x => !ja.has(chave(x)))) } };
+        } else z.ck = { arquivo: file.name, c };
+      } else if (txt1.includes("LISTAGEMPARACAFE")) {
+        toast("Para o consumo do período, use o Controle de Pensão do período.", 5000);
+      } else {
+        const r = interpretarPdf(await linhasDoDoc(doc));
+        if (!r.pessoas.length) { toast("Não encontrei hóspedes nesse PDF.", 4000); continue; }
+        (consumo[emp] ||= {}).pensao = { arquivo: file.name, r };
+      }
+    } catch (err) { console.error(err); toast("Não consegui ler o PDF: " + (err.message || err), 5000); }
+  }
+  renderConsumo();
+}
+// Conta, dia a dia: o que o PDF diz  +/− a regra do 20208  − quem chegou à tarde (café só no dia seguinte)
+function calcularConsumo(emp) {
+  const z = consumo[emp]; if (!z || !z.pensao) return null;
+  const r = z.pensao.r, ck = z.ck ? z.ck.c : null;
+  const linhas = r.dias.map(dia => {
+    const pes = r.pessoas.filter(p => p.dia === dia);
+    const chegou = new Set(ck ? ck.checkins.filter(x => x.entrada === dia && !(x.hora && x.hora < "12:00")).map(x => String(x.reserva).trim()) : []);
+    const fica = pes.filter(p => !chegou.has(String(p.reserva).trim()));
+    const com = fica.filter(p => p.cafe);
+    return {
+      dia, pdfSim: pes.filter(p => p.cafePdf).length, rodape: r.totalPorDia[dia] ?? null,
+      comRegra: pes.filter(p => p.cafeRegra === "com").length, semRegra: pes.filter(p => p.cafeRegra === "sem").length,
+      checkins: pes.filter(p => p.cafe && chegou.has(String(p.reserva).trim())).length,
+      pessoas: com.length, aptos: new Set(com.map(p => p.apto + "|" + p.reserva)).size
+    };
+  });
+  const soma = k => linhas.reduce((s, l) => s + (l[k] || 0), 0);
+  return { linhas, periodo: [r.dataTitulo, r.dataFim], arquivo: z.pensao.arquivo, ck: z.ck,
+    total: { pdfSim: soma("pdfSim"), comRegra: soma("comRegra"), semRegra: soma("semRegra"), checkins: soma("checkins"), pessoas: soma("pessoas"), aptos: soma("aptos") } };
+}
+function tabelaConsumo(emp, x) {
+  const n = (v, s) => v ? s + v : "0";
+  return `<h3 class="con-tit">${esc(EMP[emp])} — ${br(x.periodo[0])} a ${br(x.periodo[1])}</h3>
+    <p class="hint" style="margin:0 0 6px">${esc(x.arquivo)} · ${x.ck ? `previsão de check-in: ${esc(x.ck.arquivo)}` : "<b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>
+    <div style="overflow-x:auto"><table class="con">
+      <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (≥ ${RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
+        <th class="num">− Chegaram à tarde</th><th class="num">Aptos com café</th><th class="num">Pessoas com café</th></tr></thead>
+      <tbody>${x.linhas.map(l => `<tr><td>${diaSemana(l.dia)} ${br(l.dia)}</td>
+        <td class="num">${l.pdfSim}${l.rodape !== null && l.rodape !== l.pdfSim ? ` <span class="tag mudou">rodapé ${l.rodape}</span>` : ""}</td>
+        <td class="num">${n(l.comRegra, "+")}</td><td class="num">${n(l.semRegra, "−")}</td><td class="num">${n(l.checkins, "−")}</td>
+        <td class="num">${l.aptos}</td><td class="num"><b>${l.pessoas}</b></td></tr>`).join("")}
+        <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.pdfSim}</td><td class="num">${n(x.total.comRegra, "+")}</td><td class="num">${n(x.total.semRegra, "−")}</td>
+          <td class="num">${n(x.total.checkins, "−")}</td><td class="num">${x.total.aptos}</td><td class="num"><b>${x.total.pessoas}</b></td></tr>
+      </tbody></table></div>`;
+}
+function htmlConsumo() {
+  const emps = Object.keys(EMP).filter(e => calcularConsumo(e));
+  if (!emps.length) return "";
+  const calc = Object.fromEntries(emps.map(e => [e, calcularConsumo(e)]));
+  let h = emps.map(e => tabelaConsumo(e, calc[e])).join("");
+  if (emps.length > 1) {   // os dois empreendimentos juntos, por dia
+    const dias = [...new Set(emps.flatMap(e => calc[e].linhas.map(l => l.dia)))].sort();
+    const v = (e, d) => (calc[e].linhas.find(l => l.dia === d) || {}).pessoas ?? "—";
+    h += `<h3 class="con-tit">Total geral (pessoas com café)</h3><table class="con"><thead><tr><th>Dia</th>${emps.map(e => `<th class="num">${esc(EMP[e])}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>
+      ${dias.map(d => `<tr><td>${diaSemana(d)} ${br(d)}</td>${emps.map(e => `<td class="num">${v(e, d)}</td>`).join("")}<td class="num"><b>${emps.reduce((s, e) => s + (+v(e, d) || 0), 0)}</b></td></tr>`).join("")}
+      <tr class="total"><td>TOTAL</td>${emps.map(e => `<td class="num">${calc[e].total.pessoas}</td>`).join("")}<td class="num">${emps.reduce((s, e) => s + calc[e].total.pessoas, 0)}</td></tr></tbody></table>`;
+  }
+  return h;
+}
+function renderConsumo() {
+  const h = htmlConsumo(), el = $("conResultado");
+  const pendentes = Object.keys(consumo).filter(e => consumo[e].ck && !consumo[e].pensao);
+  el.innerHTML = (pendentes.length ? `<p class="hint">✓ Previsão de check-in carregada (${pendentes.map(e => esc(EMP[e])).join(", ")}). Agora solte o Controle de Pensão do período.</p>` : "")
+    + (h ? `${h}<div class="row" style="margin-top:12px"><button class="btn" id="btnConImprimir" type="button">🖨 Imprimir consumo</button>
+        <button class="btn sec" id="btnConLimpar" type="button">Limpar</button></div>` : "");
+}
+$("conResultado").addEventListener("click", e => {
+  if (e.target.id === "btnConLimpar") { for (const k in consumo) delete consumo[k]; renderConsumo(); }
+  if (e.target.id === "btnConImprimir") {
+    imprimindoConsumo = true;
+    $("relatorio").innerHTML = `<div class="r-head"><div><div class="r-tit">CONSUMO DO CAFÉ DA MANHÃ</div><div class="r-sub">9006 Suites · Reserva Madero</div></div>
+      <div class="r-data">período</div></div>${htmlConsumo()}
+      <div class="r-rodape">Gerado em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
+      Regras: reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; quem chegou à tarde só toma café no dia seguinte.</div>`;
+    window.print();
+  }
+});
+for (const k in EMP) $("conEmp").add(new Option(EMP[k], k));
+$("conFile").onchange = e => { processarConsumo(e.target.files); e.target.value = ""; };
+["dragenter", "dragover"].forEach(ev => $("conDrop").addEventListener(ev, e => { e.preventDefault(); $("conDrop").classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => $("conDrop").addEventListener(ev, e => { e.preventDefault(); $("conDrop").classList.remove("over"); }));
+$("conDrop").addEventListener("drop", e => { e.stopPropagation(); processarConsumo(e.dataTransfer.files); });
 
 // formulário de reserva
 for (const k in EMP) { $("fEmp").add(new Option(EMP[k], k)); $("filtroEmp").add(new Option(EMP[k], k)); }
