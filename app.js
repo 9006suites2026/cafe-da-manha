@@ -1161,7 +1161,7 @@ $("pdfRevisao").addEventListener("click", e => {
 //  CONSUMO DO PERÍODO (PDF de vários dias) — só calcula, não altera as reservas
 // =====================================================================
 const consumo = {};   // empreendimento -> { pensao: {arquivo, r}, ck: {arquivo, c} }
-async function processarConsumo(files) {
+async function processarConsumo(files, soCheckin = false) {
   const emp = $("conEmp").value;
   for (const file of [...(files || [])]) {
     if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") continue;
@@ -1170,6 +1170,10 @@ async function processarConsumo(files) {
       const { pdfjs, doc } = await abrirPdf(file);
       const tc1 = await (await doc.getPage(1)).getTextContent();
       const txt1 = semAcento(tc1.items.map(i => i.str).join("")).replace(/\s/g, "");
+      if (soCheckin && !txt1.includes("PREVISAODECHECK")) {
+        toast(`"${file.name}" não é a Previsão de Check-in. O Controle de Pensão vai no campo 1.`, 6000);
+        continue;
+      }
       if (txt1.includes("PREVISAODECHECK")) {
         const c = await interpretarCheckins(doc);
         const z = (consumo[c.emp && EMP[c.emp] ? c.emp : emp] ||= {});
@@ -1295,10 +1299,30 @@ function htmlConsumo() {
   }
   return h;
 }
+// quadro do campo 2: quais previsões estão carregadas e quem cada uma tira, dia a dia
+function renderCkConsumo() {
+  const emps = Object.keys(consumo).filter(e => consumo[e].ck);
+  $("conCkStatus").innerHTML = emps.map(e => {
+    const z = consumo[e], cks = z.ck.c.checkins, dias = z.pensao ? z.pensao.r.dias : null;
+    const porDia = {};
+    for (const x of cks) (porDia[x.entrada] ||= { tarde: 0, manha: 0 })[x.hora && x.hora < "12:00" ? "manha" : "tarde"]++;
+    const linhas = Object.keys(porDia).sort().map(d => `<li><b>${br(d)}</b>: ${porDia[d].tarde} chegada(s) à tarde — ficam SEM café nesse dia`
+      + (porDia[d].manha ? ` · ${porDia[d].manha} chegada(s) antes das 12h continuam contando` : "")
+      + (dias && !dias.includes(d) ? ` <span class="tag mudou">fora do período do PDF</span>` : "") + `</li>`).join("");
+    return `<div class="ck-box"><b>✓ Previsão de check-in — ${esc(EMP[e])}</b> <small>(${esc(z.ck.arquivo)})</small>
+      <button class="btn sec" type="button" data-tirar-ck="${esc(e)}" style="float:right;padding:2px 10px">✕ Tirar</button>
+      <ul class="ck-lista">${linhas || "<li>Nenhum check-in encontrado nesse PDF.</li>"}</ul>
+      ${z.pensao ? "" : `<p class="hint" style="margin:4px 0 0">Agora solte o <b>Controle de Pensão do período</b> no campo 1.</p>`}</div>`;
+  }).join("");
+}
+$("conCkStatus").addEventListener("click", e => {
+  const emp = e.target.dataset && e.target.dataset.tirarCk;
+  if (emp && consumo[emp]) { delete consumo[emp].ck; renderConsumo(); }
+});
 function renderConsumo() {
+  renderCkConsumo();
   const h = htmlConsumo(), el = $("conResultado");
-  const pendentes = Object.keys(consumo).filter(e => consumo[e].ck && !consumo[e].pensao);
-  el.innerHTML = (pendentes.length ? `<p class="hint">✓ Previsão de check-in carregada (${pendentes.map(e => esc(EMP[e])).join(", ")}). Agora solte o Controle de Pensão do período.</p>` : "")
+  el.innerHTML = ""
     + (h ? `${h}<div class="row" style="margin-top:12px"><button class="btn" id="btnConImprimir" type="button">🖨 Imprimir consumo</button>
         <button class="btn sec" id="btnConLimpar" type="button">Limpar</button></div>` : "");
 }
@@ -1315,6 +1339,10 @@ $("conFile").onchange = e => { processarConsumo(e.target.files); e.target.value 
 ["dragenter", "dragover"].forEach(ev => $("conDrop").addEventListener(ev, e => { e.preventDefault(); $("conDrop").classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => $("conDrop").addEventListener(ev, e => { e.preventDefault(); $("conDrop").classList.remove("over"); }));
 $("conDrop").addEventListener("drop", e => { e.stopPropagation(); processarConsumo(e.dataTransfer.files); });
+$("conCkFile").onchange = e => { processarConsumo(e.target.files, true); e.target.value = ""; };
+["dragenter", "dragover"].forEach(ev => $("conCkDrop").addEventListener(ev, e => { e.preventDefault(); $("conCkDrop").classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => $("conCkDrop").addEventListener(ev, e => { e.preventDefault(); $("conCkDrop").classList.remove("over"); }));
+$("conCkDrop").addEventListener("drop", e => { e.stopPropagation(); processarConsumo(e.dataTransfer.files, true); });
 
 // formulário de reserva
 for (const k in EMP) { $("fEmp").add(new Option(EMP[k], k)); $("filtroEmp").add(new Option(EMP[k], k)); }
