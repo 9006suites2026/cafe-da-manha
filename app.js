@@ -306,15 +306,15 @@ function renderHistAviso() {
   const el = $("histAviso"), dia = diaSel, h = histDe(dia);
   let t = "", ok = false;
   if (dia < hoje()) {
-    if (h) { ok = true; t = `📁 <span><b>Relação do histórico</b> — salva em ${quando(h.salvo_em)}${quem(h)}. Ela não muda mais quando as reservas mudam.</span>
+    if (h) { ok = true; t = `<svg class="i" aria-hidden="true"><use href="#i-arquivo"/></svg> <span><b>Relação do histórico</b> — salva em ${quando(h.salvo_em)}${quem(h)}. Ela não muda mais quando as reservas mudam.</span>
       <button class="btn sec" type="button" data-hist="regravar" style="margin-left:auto">Regravar com os dados atuais</button>`; }
     else if (histBusca[dia] === "buscando") t = `<span>Procurando este dia no histórico…</span>`;
     else {
       const tem = resumoAtual(dia).emp, algo = Object.values(tem).some(o => o.aptos.length || o.exA || o.exC);
       t = `⚠ <span>Este dia <b>não tem histórico salvo</b>${histBusca[dia] === "erro" ? " (não consegui consultar o banco)" : ""} — mostrando os dados atuais das reservas, que podem ter mudado.</span>`
-        + (algo ? `<button class="btn sec" type="button" data-hist="salvar" style="margin-left:auto">📁 Salvar este dia no histórico</button>` : "");
+        + (algo ? `<button class="btn sec" type="button" data-hist="salvar" style="margin-left:auto"><svg class="i" aria-hidden="true"><use href="#i-arquivo"/></svg>Salvar este dia no histórico</button>` : "");
     }
-  } else if (h) { ok = true; t = `📁 <span>Salvo no histórico automaticamente (última atualização ${quando(h.salvo_em)}). Depois que o dia passar, fica guardado assim.</span>`; }
+  } else if (h) { ok = true; t = `<svg class="i" aria-hidden="true"><use href="#i-arquivo"/></svg> <span>Salvo no histórico automaticamente (última atualização ${quando(h.salvo_em)}). Depois que o dia passar, fica guardado assim.</span>`; }
   el.hidden = !t; el.className = "hist-aviso noprint" + (ok ? " ok" : ""); el.innerHTML = t;
 }
 // lista dos dias guardados
@@ -332,7 +332,7 @@ async function abrirPainelHist() {
   } else dias = Object.keys(objHist(db.historico)).filter(d => d <= hoje()).sort().reverse().slice(0, 120);
   dias = dias.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
   p.innerHTML = dias.length
-    ? `<b>📁 Dias salvos no histórico</b> <small class="hint">— clique num dia para ver e imprimir a relação</small>
+    ? `<b><svg class="i" aria-hidden="true"><use href="#i-hist"/></svg> Dias salvos no histórico</b> <small class="hint">— clique num dia para ver e imprimir a relação</small>
        <div class="dias">${dias.map(d => `<button type="button" data-hdia="${d}">${diaSemana(d)}<b>${br(d)}</b></button>`).join("")}</div>`
     : `<span class="hint">Ainda não há dias no histórico. A relação de cada dia é salva sozinha a partir de agora.</span>`;
 }
@@ -392,7 +392,7 @@ function renderRelacao() {
       if (!rows) rows = `<tr><td colspan="5" class="empty">Nenhum apartamento hospedado neste dia.</td></tr>`;
       else rows += `<tr class="foot"><td colspan="2">Com café: ${pl(o.aptosCafe, "apto")}${o.semCafe ? ` · sem café: ${o.semCafe}` : ""}</td><td class="num">${o.adultos}</td><td class="num">${o.criancas}</td><td></td></tr>`;
       l += `<div class="card"><h3 class="row" style="justify-content:space-between;align-items:center"><span class="tag e${k}">${EMP[k]}</span>
-        ${!hist && (o.aptos.length || o.exA + o.exC) ? `<button class="btn danger small noprint" data-excluir="${k}" title="Tira este dia da relação do ${EMP[k]}">🗑 Excluir relação do dia</button>` : ""}</h3>
+        ${!hist && (o.aptos.length || o.exA + o.exC) ? `<button class="btn danger small noprint" data-excluir="${k}" title="Tira este dia da relação do ${EMP[k]}"><svg class="i" aria-hidden="true"><use href="#i-lixo"/></svg>Excluir relação do dia</button>` : ""}</h3>
         <table><thead><tr><th>Apto</th><th>Hóspede</th><th class="num">Ad.</th><th class="num">Cr.</th><th>Saída</th></tr></thead><tbody>${rows}</tbody></table>
         ${hist ? (o.exA + o.exC ? `<div class="extras"><span>Extras do dia: <b>${pessoas(o.exA, o.exC)}</b></span></div>` : "")
         : `<div class="extras"><span>Extras do dia (day use, café avulso pago, convidados…)</span>
@@ -1410,8 +1410,8 @@ function tabelaConsumo(emp, x) {
       ${x.linhas.map(l => `<tr><td>${diaSemana(l.dia)} ${br(l.dia)}</td><td class="num">${l.aptos}</td><td class="num">${l.adultos}</td><td class="num">${l.criancas}</td><td class="num"><b>${l.pessoas}</b></td></tr>`).join("")}
       <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.aptos}</td><td class="num">${x.total.adultos}</td><td class="num">${x.total.criancas}</td><td class="num"><b>${x.total.pessoas}</b></td></tr>
     </tbody></table>
-    ${x.linhas.map(l => `<details class="con-dia"><summary>📋 ${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")} (ver relação)</summary>${tabelaRelacaoDia(l)}</details>`).join("")}
-    <details class="con-dia"><summary>🧮 Como a conta foi feita (PDF × regras)</summary>
+    ${x.linhas.map(l => `<details class="con-dia"><summary><svg class="i" aria-hidden="true"><use href="#i-grafico"/></svg> ${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")} (ver relação)</summary>${tabelaRelacaoDia(l)}</details>`).join("")}
+    <details class="con-dia"><summary>Como a conta foi feita (PDF × regras)</summary>
     <div style="overflow-x:auto"><table class="con">
       <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (${CAFE_SEMPRE[emp] ? "café sempre incluso" : "≥ " + RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
         <th class="num">− Chegaram à tarde</th><th class="num">Aptos com café</th><th class="num">Pessoas com café</th></tr></thead>
@@ -1487,7 +1487,7 @@ function renderConsumo() {
   renderCkConsumo();
   const h = htmlConsumo(), el = $("conResultado");
   el.innerHTML = ""
-    + (h ? `${h}<div class="row" style="margin-top:12px"><button class="btn" id="btnConImprimir" type="button">🖨 Imprimir consumo</button>
+    + (h ? `${h}<div class="row" style="margin-top:12px"><button class="btn" id="btnConImprimir" type="button"><svg class="i" aria-hidden="true"><use href="#i-print"/></svg>Imprimir consumo</button>
         <button class="btn sec" id="btnConLimpar" type="button">Limpar</button></div>` : "");
 }
 $("conResultado").addEventListener("click", e => {

@@ -23,7 +23,7 @@
       ]
     },
     {
-      "source": "/(index.html|app.js)?",
+      "source": "/(index.html|app.js|ui.js)?",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache" }
       ]
