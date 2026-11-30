@@ -119,3 +119,29 @@ alter table public.reservas add column if not exists conferida_em timestamptz;
 alter table public.reservas add column if not exists conferida_por text not null default '';
 alter table public.reservas drop constraint if exists reservas_conferida_limite;
 alter table public.reservas add constraint reservas_conferida_limite check (char_length(conferida_por) <= 200);
+
+-- =====================================================================
+--  (atualização 30/11/2026) HISTÓRICO DA RELAÇÃO DO CAFÉ
+--  Uma linha por dia com a relação como ficou (os dois empreendimentos).
+--  O site grava sozinho hoje e os próximos dias; depois que o dia passa, não muda mais
+--  (só se alguém clicar em "Regravar"). Ninguém da equipe apaga histórico pelo site.
+-- =====================================================================
+create table if not exists public.historico (
+  dia        date primary key,
+  dados      jsonb not null,
+  salvo_em   timestamptz not null default now(),
+  salvo_por  text not null default ''
+);
+alter table public.historico drop constraint if exists historico_limites;
+alter table public.historico add constraint historico_limites check (
+  jsonb_typeof(dados) = 'object' and pg_column_size(dados) <= 300000
+  and char_length(salvo_por) <= 200
+  and dia between date '2024-01-01' and date '2030-12-31');
+alter table public.historico enable row level security;
+drop policy if exists "equipe acessa historico" on public.historico;
+create policy "equipe acessa historico" on public.historico for all to authenticated
+  using ((select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)) = false)
+  with check ((select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)) = false);
+revoke all on public.historico from anon;
+revoke delete on public.historico from authenticated;
+grant select, insert, update on public.historico to authenticated;

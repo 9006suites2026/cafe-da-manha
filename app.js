@@ -27,7 +27,8 @@ const DEFAULT_ITENS = [
 const DIAS_HISTORICO = 60; // no modo online, carrega reservas com check-out nos últimos 60 dias em diante
 
 // ---------- dados ----------
-function novoDB() { return { reservas: [], avulsos: {}, itens: DEFAULT_ITENS.map(x => ({ ...x })), margem: 10 }; }
+// historico: { "aaaa-mm-dd": { dados, salvo_em, salvo_por } } — a relação de cada dia como ficou salva
+function novoDB() { return { reservas: [], avulsos: {}, historico: {}, itens: DEFAULT_ITENS.map(x => ({ ...x })), margem: 10 }; }
 function lerLocal() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
@@ -129,8 +130,15 @@ const Store = {
     await upsertEmLotes("reservas", d.reservas.map(linhaReserva));
     await upsertEmLotes("extras", linhasExtras(d.avulsos), { onConflict: "dia,emp" });
     if (Array.isArray(d.itens)) okOuErro(await sb.from("config").upsert({ id: 1, itens: d.itens, margem: +d.margem || 0 }));
+    const hs = objHist(d.historico);
+    const linhasHist = Object.keys(hs).filter(dia => /^\d{4}-\d{2}-\d{2}$/.test(dia) && hs[dia] && typeof hs[dia].dados === "object")
+      .map(dia => ({ dia, dados: hs[dia].dados, salvo_em: hs[dia].salvo_em || new Date().toISOString(), salvo_por: String(hs[dia].salvo_por || "").slice(0, 200) }));
+    if (linhasHist.length) await upsertEmLotes("historico", linhasHist, { onConflict: "dia" });
   })
 };
+// histórico só aceita um objeto simples (vem do banco, do navegador ou de um backup)
+const objHist = h => h && typeof h === "object" && !Array.isArray(h) ? h : {};
+const histDe = dia => { const h = objHist(db.historico); return Object.prototype.hasOwnProperty.call(h, dia) ? h[dia] : null; };
 
 // ---------- carregar do Supabase ----------
 // O Supabase devolve no máximo 1000 linhas por consulta: busca em páginas até acabar
@@ -160,6 +168,13 @@ async function carregar() {
     if (Array.isArray(c.data.itens)) db.itens = c.data.itens.filter(itemValido).map(i => ({ nome: i.nome, un: String(i.un ?? ""), adulto: num(i.adulto), crianca: num(i.crianca) }));
     db.margem = num(c.data.margem);
   }
+  // histórico de hoje em diante (para saber se precisa regravar); os dias passados são buscados quando abertos
+  try {
+    const hs = await buscarTudo(() => sb.from("historico").select("dia,dados,salvo_em,salvo_por").gte("dia", hoje()).order("dia"));
+    db.historico = objHist(db.historico);
+    for (const x of hs) db.historico[x.dia] = { dados: x.dados, salvo_em: x.salvo_em, salvo_por: x.salvo_por };
+    histPronto = true;
+  } catch (err) { console.error("histórico:", err); histPronto = false; }
   renderTudo();
 }
 let recargaTimer = null;
@@ -181,17 +196,37 @@ const hospedado = (r, dia) => r.checkin < dia && dia <= r.checkout;
 const doPdf = r => String(r.id).startsWith("pdf-");
 const saidaIncerta = r => r.saida_definida === false || (r.saida_definida === undefined && doPdf(r));
 
+// Dia que já passou e tem histórico: mostra/imprime o que ficou salvo. Hoje e futuro: dados atuais.
 function resumo(dia) {
+  const h = dia < hoje() ? histDe(dia) : null;
+  if (!h) return resumoAtual(dia);
+  const lista = [], av = {}, emps = (h.dados && typeof h.dados.emp === "object" && h.dados.emp) || {};
+  for (const k in EMP) {
+    const o = emps[k] || {};
+    av[k] = { a: num(o.exA), c: num(o.exC) };
+    (Array.isArray(o.aptos) ? o.aptos : []).forEach((r, i) => {
+      if (!r || typeof r !== "object") return;
+      const co = /^\d{4}-\d{2}-\d{2}$/.test(r.checkout) ? r.checkout : "";
+      lista.push({ id: `hist-${k}-${i}`, emp: k, apto: String(r.apto ?? ""), reserva: String(r.reserva ?? ""), hospede: String(r.hospede ?? ""),
+        acompanhante: String(r.acompanhante ?? ""), adultos: num(r.adultos), criancas: num(r.criancas), cafe: !!r.cafe, obs: String(r.obs ?? ""),
+        checkout: co, saida_definida: !!co && r.saida_definida !== false, conferida: !!r.conferida });
+    });
+  }
+  return { ...montarResumo(lista, av), historico: h };
+}
+function resumoAtual(dia) {
+  return montarResumo(db.reservas.filter(r => EMP[r.emp] && hospedado(r, dia)), db.avulsos[dia] || {});
+}
+function montarResumo(lista, av) {
   const emp = {};
   for (const k in EMP) emp[k] = { adultos: 0, criancas: 0, aptos: [], aptosCafe: 0, semCafe: 0, exA: 0, exC: 0 };
-  for (const r of db.reservas) {
-    if (emp[r.emp] && hospedado(r, dia)) {
+  for (const r of lista) {
+    if (emp[r.emp]) {
       const o = emp[r.emp]; o.aptos.push(r);
       if (r.cafe) { o.adultos += +r.adultos || 0; o.criancas += +r.criancas || 0; o.aptosCafe++; }
       else o.semCafe++;
     }
   }
-  const av = db.avulsos[dia] || {};
   let A = 0, C = 0;
   for (const k in EMP) {
     const o = emp[k], a = av[k] || {};
@@ -201,6 +236,105 @@ function resumo(dia) {
     o.aptos.sort((x, y) => String(x.apto).localeCompare(String(y.apto), "pt-BR", { numeric: true }));
   }
   return { emp, A, C, T: A + C };
+}
+
+// ---------- histórico da relação (fica salvo; depois que o dia passa, não muda mais) ----------
+// "foto" da relação do dia com os dados atuais — o que vai para o histórico
+function fotoDia(dia) {
+  const res = resumoAtual(dia), emp = {};
+  const txt = s => String(s ?? "");
+  for (const k in EMP) {
+    const o = res.emp[k];
+    emp[k] = { exA: o.exA, exC: o.exC, aptos: o.aptos.map(r => ({
+      apto: txt(r.apto), reserva: txt(r.reserva), hospede: txt(r.hospede), acompanhante: juntarAcomp(acompDe(r)),
+      adultos: num(r.adultos), criancas: num(r.criancas), cafe: !!r.cafe, obs: txt(r.obs),
+      checkout: txt(r.checkout), saida_definida: !saidaIncerta(r), conferida: !!r.conferida
+    })).sort((a, b) => a.apto.localeCompare(b.apto, "pt-BR", { numeric: true }) || a.reserva.localeCompare(b.reserva) || a.hospede.localeCompare(b.hospede)) };
+  }
+  return { v: 1, emp };
+}
+const fotoVazia = f => Object.values(f.emp).every(o => !o.aptos.length && !o.exA && !o.exC);
+// texto estável para comparar (o banco devolve as chaves do JSON em outra ordem)
+const estavel = v => Array.isArray(v) ? "[" + v.map(estavel).join(",") + "]"
+  : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + estavel(v[k])).join(",") + "}"
+  : JSON.stringify(v ?? null);
+let histPronto = !ONLINE, histFalhaAte = 0, histTimer = null;
+const histBusca = {};   // dias passados já procurados no banco: "buscando" | "ok" | "nenhum" | "erro"
+function agendarHistorico() { clearTimeout(histTimer); histTimer = setTimeout(salvarHistoricoAuto, 2500); }
+// grava sozinho a relação de hoje e dos próximos 7 dias sempre que ela muda
+async function salvarHistoricoAuto() {
+  if (!histPronto || Date.now() < histFalhaAte || (ONLINE && !sessaoAtiva)) return;
+  const linhas = [];
+  for (let i = 0; i < 8; i++) {
+    const dia = addDays(hoje(), i), foto = fotoDia(dia), h = histDe(dia);
+    if (h ? estavel(h.dados) === estavel(foto) : fotoVazia(foto)) continue;
+    linhas.push({ dia, dados: foto });
+  }
+  if (linhas.length) await gravarHistorico(linhas, true);
+}
+async function gravarHistorico(linhas, auto = false) {
+  const agora = new Date().toISOString(), por = String(usuarioEmail || "este computador").slice(0, 200);
+  const ls = linhas.map(l => ({ dia: l.dia, dados: l.dados, salvo_em: agora, salvo_por: por }));
+  if (ONLINE) {
+    try { okOuErro(await sb.from("historico").upsert(ls, { onConflict: "dia" })); }
+    catch (e) {
+      console.error("histórico:", e);
+      if (auto) histFalhaAte = Date.now() + 5 * 60000;   // tenta de novo daqui a 5 min
+      else toast("Não foi possível salvar no histórico: " + (e.message || e), 5000);
+      return false;
+    }
+  }
+  db.historico = objHist(db.historico);
+  for (const l of ls) db.historico[l.dia] = { dados: l.dados, salvo_em: l.salvo_em, salvo_por: l.salvo_por };
+  if (!ONLINE) localStorage.setItem(KEY, JSON.stringify(db));
+  renderHistAviso();
+  return true;
+}
+async function buscarHistoricoDia(dia) {
+  histBusca[dia] = "buscando";
+  try {
+    const { data, error } = await sb.from("historico").select("dia,dados,salvo_em,salvo_por").eq("dia", dia).maybeSingle();
+    if (error) throw error;
+    if (data) { db.historico = objHist(db.historico); db.historico[dia] = { dados: data.dados, salvo_em: data.salvo_em, salvo_por: data.salvo_por }; }
+    histBusca[dia] = data ? "ok" : "nenhum";
+  } catch (e) { console.error("histórico:", e); histBusca[dia] = "erro"; }
+  if (diaSel === dia) renderRelacao();
+}
+const quando = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
+const quem = h => h.salvo_por ? ` por ${esc(h.salvo_por)}` : "";
+function renderHistAviso() {
+  const el = $("histAviso"), dia = diaSel, h = histDe(dia);
+  let t = "", ok = false;
+  if (dia < hoje()) {
+    if (h) { ok = true; t = `📁 <span><b>Relação do histórico</b> — salva em ${quando(h.salvo_em)}${quem(h)}. Ela não muda mais quando as reservas mudam.</span>
+      <button class="btn sec" type="button" data-hist="regravar" style="margin-left:auto">Regravar com os dados atuais</button>`; }
+    else if (histBusca[dia] === "buscando") t = `<span>Procurando este dia no histórico…</span>`;
+    else {
+      const tem = resumoAtual(dia).emp, algo = Object.values(tem).some(o => o.aptos.length || o.exA || o.exC);
+      t = `⚠ <span>Este dia <b>não tem histórico salvo</b>${histBusca[dia] === "erro" ? " (não consegui consultar o banco)" : ""} — mostrando os dados atuais das reservas, que podem ter mudado.</span>`
+        + (algo ? `<button class="btn sec" type="button" data-hist="salvar" style="margin-left:auto">📁 Salvar este dia no histórico</button>` : "");
+    }
+  } else if (h) { ok = true; t = `📁 <span>Salvo no histórico automaticamente (última atualização ${quando(h.salvo_em)}). Depois que o dia passar, fica guardado assim.</span>`; }
+  el.hidden = !t; el.className = "hist-aviso noprint" + (ok ? " ok" : ""); el.innerHTML = t;
+}
+// lista dos dias guardados
+async function abrirPainelHist() {
+  const p = $("histPainel");
+  if (!p.hidden) { p.hidden = true; return; }
+  p.hidden = false; p.innerHTML = `<span class="hint">Carregando o histórico…</span>`;
+  let dias = [];
+  if (ONLINE) {
+    try {
+      const { data, error } = await sb.from("historico").select("dia").lte("dia", hoje()).order("dia", { ascending: false }).limit(120);
+      if (error) throw error;
+      dias = data.map(x => x.dia);
+    } catch (e) { console.error(e); p.innerHTML = `<span class="hint">Não consegui abrir o histórico: ${esc(e.message || e)}</span>`; return; }
+  } else dias = Object.keys(objHist(db.historico)).filter(d => d <= hoje()).sort().reverse().slice(0, 120);
+  dias = dias.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  p.innerHTML = dias.length
+    ? `<b>📁 Dias salvos no histórico</b> <small class="hint">— clique num dia para ver e imprimir a relação</small>
+       <div class="dias">${dias.map(d => `<button type="button" data-hdia="${d}">${diaSemana(d)}<b>${br(d)}</b></button>`).join("")}</div>`
+    : `<span class="hint">Ainda não há dias no histórico. A relação de cada dia é salva sozinha a partir de agora.</span>`;
 }
 
 function pedido(res) {
@@ -221,7 +355,10 @@ const pessoas = (a, c) => `${a} adulto${a === 1 ? "" : "s"}${c ? `, ${c} crianç
 function renderRelacao() {
   $("dia").value = diaSel;
   $("diaTitulo").textContent = dataLonga(diaSel);
-  const res = resumo(diaSel);
+  const res = resumo(diaSel), hist = !!res.historico;
+  if (diaSel < hoje() && !histDe(diaSel) && ONLINE && sessaoAtiva && histBusca[diaSel] === undefined) buscarHistoricoDia(diaSel);
+  renderHistAviso();
+  agendarHistorico();
 
   let w = "";
   for (let i = 0; i < 7; i++) {
@@ -246,19 +383,22 @@ function renderRelacao() {
     let l = "";
     for (const k in EMP) {
       const o = res.emp[k];
-      let rows = o.aptos.map(r => `<tr class="${r.conferida ? "conf" : ""}"${r.cafe ? "" : ' style="opacity:.75"'}><td style="white-space:nowrap"><button class="btn-conf${r.conferida ? " ok" : ""} noprint" data-conf="${esc(r.id)}" title="${r.conferida ? "Conferida — clique para desmarcar" : "Marcar como conferida"}" style="padding:1px 7px">${r.conferida ? "✓" : "○"}</button> <b>${esc(r.apto)}</b></td>
+      let rows = o.aptos.map(r => `<tr class="${r.conferida ? "conf" : ""}"${r.cafe ? "" : ' style="opacity:.75"'}><td style="white-space:nowrap">${hist
+          ? (r.conferida ? `<span class="btn-conf ok noprint" title="Estava conferida" style="padding:1px 7px">✓</span> ` : "")
+          : `<button class="btn-conf${r.conferida ? " ok" : ""} noprint" data-conf="${esc(r.id)}" title="${r.conferida ? "Conferida — clique para desmarcar" : "Marcar como conferida"}" style="padding:1px 7px">${r.conferida ? "✓" : "○"}</button> `}<b>${esc(r.apto)}</b></td>
         <td>${esc(r.hospede)}${r.reserva ? ` <small style="color:var(--muted)">· Res. ${esc(r.reserva)}</small>` : ""}${acompDe(r).map(a => `<br><small>+ ${esc(a)}</small>`).join("")}${r.obs ? `<br><small style="color:var(--muted)">${esc(r.obs)}</small>` : ""}</td>
         <td class="num">${num(r.adultos)}</td><td class="num">${num(r.criancas)}</td>
         <td>${r.cafe ? "" : '<span class="tag no">sem café</span> '}${saidaIncerta(r) ? "" : r.checkout === diaSel ? '<span class="tag out">sai hoje</span>' : "até " + brCurto(r.checkout)}</td></tr>`).join("");
       if (!rows) rows = `<tr><td colspan="5" class="empty">Nenhum apartamento hospedado neste dia.</td></tr>`;
       else rows += `<tr class="foot"><td colspan="2">Com café: ${pl(o.aptosCafe, "apto")}${o.semCafe ? ` · sem café: ${o.semCafe}` : ""}</td><td class="num">${o.adultos}</td><td class="num">${o.criancas}</td><td></td></tr>`;
       l += `<div class="card"><h3 class="row" style="justify-content:space-between;align-items:center"><span class="tag e${k}">${EMP[k]}</span>
-        ${o.aptos.length || o.exA + o.exC ? `<button class="btn danger small noprint" data-excluir="${k}" title="Tira este dia da relação do ${EMP[k]}">🗑 Excluir relação do dia</button>` : ""}</h3>
+        ${!hist && (o.aptos.length || o.exA + o.exC) ? `<button class="btn danger small noprint" data-excluir="${k}" title="Tira este dia da relação do ${EMP[k]}">🗑 Excluir relação do dia</button>` : ""}</h3>
         <table><thead><tr><th>Apto</th><th>Hóspede</th><th class="num">Ad.</th><th class="num">Cr.</th><th>Saída</th></tr></thead><tbody>${rows}</tbody></table>
-        <div class="extras"><span>Extras do dia (day use, café avulso pago, convidados…)</span>
+        ${hist ? (o.exA + o.exC ? `<div class="extras"><span>Extras do dia: <b>${pessoas(o.exA, o.exC)}</b></span></div>` : "")
+        : `<div class="extras"><span>Extras do dia (day use, café avulso pago, convidados…)</span>
           <label>Adultos<input type="number" min="0" data-ex="${k}" data-t="a" value="${o.exA || ""}" placeholder="0"></label>
           <label>Crianças<input type="number" min="0" data-ex="${k}" data-t="c" value="${o.exC || ""}" placeholder="0"></label>
-        </div>
+        </div>`}
         ${o.exA + o.exC ? `<p class="printonly hint">Extras: ${pessoas(o.exA, o.exC)}</p>` : ""}
       </div>`;
     }
@@ -346,7 +486,7 @@ function renderRelatorio() {
   }
 
   h += `<div class="r-assin"><div>Recepção (nome / assinatura)</div><div>Restaurante (nome / assinatura)</div></div>
-    <div class="r-rodape">Gerado em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
+    <div class="r-rodape">${res.historico ? `Relação do histórico, salva em ${quando(res.historico.salvo_em)}${quem(res.historico)}. ` : ""}Impresso em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
     O café conta da manhã seguinte ao check-in até a manhã do check-out. Hóspedes "SEM CAFÉ" aparecem só para conferência e não entram no total.</div>`;
   $("relatorio").innerHTML = h;
 }
@@ -1066,6 +1206,20 @@ $("btnPrev").onclick = () => { diaSel = addDays(diaSel, -1); renderRelacao(); };
 $("btnNext").onclick = () => { diaSel = addDays(diaSel, 1); renderRelacao(); };
 $("btnHoje").onclick = () => { diaSel = hoje(); renderRelacao(); };
 $("btnAmanha").onclick = () => { diaSel = addDays(hoje(), 1); renderRelacao(); };
+$("btnHistorico").onclick = abrirPainelHist;
+$("histPainel").onclick = e => {
+  const b = e.target.closest("[data-hdia]"); if (!b) return;
+  diaSel = b.dataset.hdia; $("histPainel").hidden = true; renderRelacao();
+};
+$("histAviso").addEventListener("click", async e => {
+  const acao = e.target.dataset && e.target.dataset.hist; if (!acao) return;
+  const dia = diaSel, foto = fotoDia(dia);
+  if (acao === "regravar") {
+    const antes = resumo(dia).T, agora = resumoAtual(dia).T;
+    if (!confirm(`Regravar o histórico de ${br(dia)} com os dados atuais das reservas?\n\nNo histórico: ${pl(antes, "pessoa")} no café\nDados atuais: ${pl(agora, "pessoa")} no café\n\nO que está salvo hoje para este dia será substituído.`)) return;
+  }
+  if (await gravarHistorico([{ dia, dados: foto }])) { toast(`Relação de ${br(dia)} salva no histórico.`); renderRelacao(); }
+});
 $("semana").onclick = e => { const d = e.target.closest("[data-dia]"); if (d) { diaSel = d.dataset.dia; renderRelacao(); } };
 $("listas").addEventListener("click", e => {
   const b = e.target.closest("[data-excluir]"); if (b) excluirRelacao(b.dataset.excluir, diaSel);
@@ -1519,7 +1673,8 @@ async function iniciarSessao() {
 function encerrarSessao() {
   sessaoAtiva = false; $("btnSair").hidden = true;
   if (canal) { sb.removeChannel(canal); canal = null; }
-  db = novoDB(); renderTudo(); setStatus("err", "desconectado"); mostrarLogin();
+  db = novoDB(); histPronto = false; for (const d in histBusca) delete histBusca[d];
+  renderTudo(); setStatus("err", "desconectado"); mostrarLogin();
 }
 $("formLogin").onsubmit = async e => {
   e.preventDefault();

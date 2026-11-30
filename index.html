@@ -94,6 +94,14 @@ tr.foot td{font-weight:700;border-bottom:0}
 .drop small{font-size:12px}
 .drop.drop-ck{background:#eef6fb;border-color:#9cc3d8}
 .drop.drop-ck:hover,.drop.drop-ck.over{border-color:var(--a9006);color:var(--a9006)}
+.hist-aviso{border:1px solid #c9b79c;background:#fbf6ee;border-radius:8px;padding:8px 12px;margin-top:8px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hist-aviso.ok{border-color:#a9c99a;background:#f1f8ec}
+.hist-aviso .btn{padding:3px 10px;font-size:13px}
+.hist-painel{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px;background:var(--soft)}
+.hist-painel .dias{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.hist-painel .dias button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 9px;cursor:pointer;font:inherit;font-size:13px}
+.hist-painel .dias button:hover{border-color:var(--accent);color:var(--accent)}
+.hist-painel .dias button b{display:block;font-size:15px}
 .ck-box{border:1px solid #9cc3d8;background:#eef6fb;border-radius:8px;padding:10px 12px;margin:10px 0}
 .ck-box .alerta{margin:6px 0}
 .ck-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:2px 16px}
@@ -267,10 +275,14 @@ table.rev small{color:var(--muted);font-size:11px}
       <button class="btn sec noprint" id="btnNext">▶</button>
       <input type="date" id="dia" class="noprint">
       <button class="btn sec noprint" id="btnImportarPdf">📄 Importar PDF</button>
+      <button class="btn sec noprint" id="btnHistorico">📁 Histórico</button>
       <button class="btn noprint" id="btnImprimirRel">🖨 Imprimir relação</button>
     </div>
     <div class="week" id="semana"></div>
-    <p class="hint noprint">O café conta a partir da manhã seguinte ao check-in até a manhã do check-out. Toque num dia para ver a relação.</p>
+    <div class="hist-painel noprint" id="histPainel" hidden></div>
+    <p class="hint noprint">O café conta a partir da manhã seguinte ao check-in até a manhã do check-out. Toque num dia para ver a relação.
+      A relação de cada dia fica <b>salva no histórico</b> sozinha; depois que o dia passa, ela não muda mais e pode ser reimpressa.</p>
+    <div class="hist-aviso noprint" id="histAviso" hidden></div>
   </div>
 
   <div class="stats" id="stats"></div>
