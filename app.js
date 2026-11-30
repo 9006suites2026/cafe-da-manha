@@ -573,6 +573,8 @@ async function linhasDoDoc(doc) {
 // Café/Pensão" usa outro código (de hospedagem) e já vem filtrada só com quem tem café.
 const RESERVA_COM_CAFE = 20208;
 const cafeAuto = res => /^\d+$/.test(String(res || "").trim()) && +String(res).trim() >= RESERVA_COM_CAFE;
+// Regra nos dois sentidos: nº a partir de 20208 = COM café; abaixo = SEM café; sem nº = null (segue o PDF)
+const regraCafe = res => /^\d+$/.test(String(res || "").trim()) ? cafeAuto(res) : null;
 
 const COLS = { HOSPEDE: "hospede", FAIXA: "faixa", PENSAO: "pensao", UH: "uh", RESERVA: "reserva", CAFE: "cafe", ALMOCO: "almoco", JANTAR: "jantar" };
 function celulas(l, cols) {
@@ -609,7 +611,11 @@ function interpretarPdf(linhas) {
     const cafe = semAcento(c.cafe);
     if (!c.hospede || !/^\d+$/.test(c.reserva || "") || !/^(SIM|NAO)$/.test(cafe)) continue;
     const uh = (c.uh || "").match(/^(\S+)\s*-\s*(.*)$/);
-    pessoas.push({ nome: c.hospede, faixa: c.faixa || "", apto: uh ? uh[1] : (c.uh || ""), tipo: uh ? uh[2] : "", reserva: c.reserva, cafe: cafe === "SIM" || cafeAuto(c.reserva), cafeRegra: cafe !== "SIM" && cafeAuto(c.reserva) });
+    // Controle de Pensão: quem decide o café é o nº da reserva (a partir de 20208 = COM; abaixo = SEM).
+    // cafeRegra guarda quando a regra muda o que o PDF dizia: "com" (PDF dizia NÃO) ou "sem" (PDF dizia SIM).
+    const pdfSim = cafe === "SIM", regra = regraCafe(c.reserva), final = regra === null ? pdfSim : regra;
+    pessoas.push({ nome: c.hospede, faixa: c.faixa || "", apto: uh ? uh[1] : (c.uh || ""), tipo: uh ? uh[2] : "", reserva: c.reserva,
+      cafe: final, cafePdf: pdfSim, regra, cafeRegra: final === pdfSim ? false : (final ? "com" : "sem") });
   }
   return { pessoas, dataTitulo, diaria, totalPdf };
 }
@@ -641,7 +647,8 @@ function agruparPorApto(pessoas) {
       apto: g.apto, tipo: g.tipo, reserva: g.reserva,
       hospede: ehGenerico(titular.nome) ? "" : titular.nome,
       acompanhante: juntarAcomp(nomesAcomp),
-      semNome, cafeRegra: cafe && g.pessoas.some(p => p.cafeRegra),
+      semNome, regra: g.pessoas[0].regra ?? null,
+      cafeRegra: cafe ? (g.pessoas.some(p => p.cafeRegra === "com") ? "com" : false) : (g.pessoas.some(p => p.cafeRegra === "sem") ? "sem" : false),
       adultos: conta.filter(p => !ehCrianca(p)).length, criancas: conta.filter(ehCrianca).length, cafe, obs
     };
   }).sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
@@ -722,8 +729,10 @@ function montarItens() {
   const tirar = new Set(ck && ck.ativo ? ck.lista.filter(x => x.retirar).map(x => String(x.reserva).trim()) : []);
   const pessoas = imp.pessoasOrig.filter(p => !tirar.has(String(p.reserva).trim()));
   // conferência com o total do PDF: conta só quem o PDF marca com café (os da regra 20208 ficam à parte)
-  imp.simLidos = pessoas.filter(p => p.cafe && !p.cafeRegra).length;
-  imp.pelaRegra = pessoas.filter(p => p.cafeRegra).length;
+  // conferência com o total do PDF: conta o que o PDF marca com café; o efeito da regra 20208 aparece à parte
+  imp.simLidos = pessoas.filter(p => p.cafePdf ?? p.cafe).length;
+  imp.pelaRegra = pessoas.filter(p => p.cafeRegra === "com").length;
+  imp.semPelaRegra = pessoas.filter(p => p.cafeRegra === "sem").length;
   imp.hospedesLidos = pessoas.length;
   imp.retirados = imp.pessoasOrig.length - pessoas.length;
   const anteriores = new Map(imp.itens.map(i => [i.pdf.apto + "|" + i.pdf.reserva, i]));
@@ -766,7 +775,9 @@ function prepararImportacao(tudo = true) {
       // acompanhantes já digitados valem, mas nunca repetindo o titular de agora
       // (ex.: o quarto tinha "Yasmim + José" e agora o PDF traz só o José como titular)
       i.acompanhante = juntarAcomp(semTitular(ex.acompanhante || p.acompanhante, i.hospede));
-      if (!p.cafe && ex.cafe) { i.cafe = true; i.cafeMantido = true; }
+      // já estava COM café e agora viria SEM: mantém COM só se foi uma escolha de vocês (reserva conferida)
+      // ou se não há regra pelo nº (ex.: Listagem); abaixo de 20208 sem conferência, vale a regra
+      if (!p.cafe && ex.cafe && (ex.conferida || p.regra === null || p.regra === undefined)) { i.cafe = true; i.cafeMantido = true; }
       const obsEx = String(ex.obs || "").split(" · ").filter(o => o && !o.startsWith("Sem café:"));
       i.obs = [...obsEx, p.obs].filter(Boolean).join(" · ");
       i.checkin = ex.checkin < ontem ? ex.checkin : ontem;
@@ -790,7 +801,8 @@ function renderRevisao() {
   const pessoasCafe = imp.itens.filter(i => i.cafe).reduce((s, i) => s + (+i.adultos || 0) + (+i.criancas || 0), 0);
   const semNomeTotal = imp.itens.reduce((s, i) => { const nomes = listaAcomp(i.acompanhante); return s + Math.max(0, qtdAcomp(i.adultos, i.criancas, nomes) - nomes.length); }, 0);
   let aviso = "";
-  const regraTxt = imp.pelaRegra ? ` <b>+${imp.pelaRegra}</b> com café pela regra (reserva a partir de ${RESERVA_COM_CAFE}).` : "";
+  const regraTxt = (imp.pelaRegra ? ` <b>+${imp.pelaRegra}</b> com café pela regra (reserva a partir de ${RESERVA_COM_CAFE}).` : "")
+    + (imp.semPelaRegra ? ` <b>−${imp.semPelaRegra}</b> sem café pela regra (reserva abaixo de ${RESERVA_COM_CAFE}).` : "");
   if (imp.totalPdf !== null) aviso = imp.totalPdf === imp.simLidos
     ? `<span class="okb">✓ O PDF diz ${imp.totalPdf} cafés e foram lidos ${imp.simLidos}.${regraTxt}</span>`
     : `<div class="alerta">Atenção: o PDF diz <b>${imp.totalPdf}</b> cafés, mas foram lidos <b>${imp.simLidos}</b>. Confira a lista antes de salvar.${regraTxt}</div>`;
@@ -848,7 +860,9 @@ function renderRevisao() {
         <td class="c-ad" data-label="Adultos"><input type="number" min="0" data-i="${n}" data-f="adultos" value="${num(i.adultos)}"></td>
         <td class="c-cr" data-label="Crianças"><input type="number" min="0" data-i="${n}" data-f="criancas" value="${num(i.criancas)}"></td>
         <td class="c-cafe" data-label="Café"><select data-i="${n}" data-f="cafe"><option value="1"${i.cafe ? " selected" : ""}>COM café</option><option value="0"${i.cafe ? "" : " selected"}>SEM café</option></select>
-          ${i.cafeMantido ? '<small>mantido (o PDF diz NÃO)</small>' : i.cafeRegra ? `<small>pela regra: reserva a partir de ${RESERVA_COM_CAFE}</small>` : ""}</td>
+          ${i.cafeMantido ? '<small>mantido: conferido antes como COM café</small>'
+            : i.cafeRegra === "com" ? `<small>pela regra: reserva a partir de ${RESERVA_COM_CAFE}</small>`
+            : i.cafeRegra === "sem" ? `<small>pela regra: reserva abaixo de ${RESERVA_COM_CAFE} (o PDF diz SIM)</small>` : ""}</td>
         <td class="c-obs" data-label="Obs."><input data-i="${n}" data-f="obs" value="${esc(i.obs)}"></td>
         <td class="c-rm"><button class="btn danger small" data-rm="${n}" title="Tirar da importação">✕</button></td></tr>`).join("")}
       </tbody></table>
@@ -1080,7 +1094,10 @@ $("pdfRevisao").addEventListener("input", e => {
   it[f] = f === "cafe" ? el.value === "1" : el.value;
   if (f === "cafe") { it.cafeMantido = false; it.cafeRegra = false; }
   // corrigiu o nº da reserva na conferência para 20208 ou mais: já entra com café
-  if (f === "reserva" && cafeAuto(el.value) && !it.cafe) { it.cafe = true; it.cafeRegra = true; }
+  if (f === "reserva") {   // corrigiu o nº da reserva na conferência: a regra do 20208 vale de novo
+    const r = regraCafe(el.value);
+    if (r !== null && r !== it.cafe) { it.cafe = r; it.cafeRegra = r ? "com" : "sem"; it.cafeMantido = false; }
+  }
   if (f === "saida") it.saidaDefinida = true;
   if (f === "acomp") {   // junta os campos de acompanhante daquele apto num texto só
     delete it.acomp;
@@ -1127,7 +1144,8 @@ function limparForm() {
   $("formTitulo").textContent = "Nova reserva"; $("btnSalvar").textContent = "Adicionar"; $("btnCancelar").style.display = "none";
 }
 // reserva nova com número acima de 20208 já marca café incluso
-$("fReserva").addEventListener("input", () => { if (!editId && cafeAuto($("fReserva").value)) $("fCafe").checked = true; });
+// reserva nova: o nº decide o café (a partir de 20208 = COM; abaixo = SEM). Dá para mudar à mão depois.
+$("fReserva").addEventListener("input", () => { const r = regraCafe($("fReserva").value); if (!editId && r !== null) $("fCafe").checked = r; });
 $("fIn").onchange = () => { if ($("fIn").value && (!$("fOut").value || $("fOut").value <= $("fIn").value)) $("fOut").value = addDays($("fIn").value, 1); };
 $("formRes").onsubmit = async e => {
   e.preventDefault();
