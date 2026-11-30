@@ -1196,21 +1196,42 @@ function calcularConsumo(emp) {
     const chegou = new Set(ck ? ck.checkins.filter(x => x.entrada === dia && !(x.hora && x.hora < "12:00")).map(x => String(x.reserva).trim()) : []);
     const fica = pes.filter(p => !chegou.has(String(p.reserva).trim()));
     const com = fica.filter(p => p.cafe);
+    // a relação do dia: aptos que tomaram café (titular, acompanhantes, adultos, crianças)
+    const relacao = agruparPorApto(com).filter(i => i.cafe)
+      .map(i => ({ ...i, acompanhante: juntarAcomp(semTitular(i.acompanhante, i.hospede)) }));
     return {
       dia, pdfSim: pes.filter(p => p.cafePdf).length, rodape: r.totalPorDia[dia] ?? null,
       comRegra: pes.filter(p => p.cafeRegra === "com").length, semRegra: pes.filter(p => p.cafeRegra === "sem").length,
       checkins: pes.filter(p => p.cafe && chegou.has(String(p.reserva).trim())).length,
-      pessoas: com.length, aptos: new Set(com.map(p => p.apto + "|" + p.reserva)).size
+      pessoas: com.length, aptos: relacao.length, relacao,
+      adultos: relacao.reduce((s, i) => s + i.adultos, 0), criancas: relacao.reduce((s, i) => s + i.criancas, 0)
     };
   });
   const soma = k => linhas.reduce((s, l) => s + (l[k] || 0), 0);
   return { linhas, periodo: [r.dataTitulo, r.dataFim], arquivo: z.pensao.arquivo, ck: z.ck,
-    total: { pdfSim: soma("pdfSim"), comRegra: soma("comRegra"), semRegra: soma("semRegra"), checkins: soma("checkins"), pessoas: soma("pessoas"), aptos: soma("aptos") } };
+    total: { pdfSim: soma("pdfSim"), comRegra: soma("comRegra"), semRegra: soma("semRegra"), checkins: soma("checkins"), pessoas: soma("pessoas"), aptos: soma("aptos"), adultos: soma("adultos"), criancas: soma("criancas") } };
 }
+// lista de aptos de um dia (mesmo formato da relação do café)
+function tabelaRelacaoDia(l) {
+  if (!l.relacao.length) return `<p class="hint">Ninguém com café neste dia.</p>`;
+  return `<table class="con con-lista"><thead><tr><th style="width:8%">Apto</th><th style="width:9%">Reserva</th><th>Hóspede</th><th>Acompanhante(s)</th><th class="num" style="width:6%">Ad.</th><th class="num" style="width:6%">Cr.</th></tr></thead><tbody>
+    ${l.relacao.map(i => `<tr><td><b>${esc(i.apto)}</b></td><td>${esc(i.reserva)}</td><td>${esc(i.hospede) || "—"}</td>
+      <td>${[...listaAcomp(i.acompanhante).map(esc), i.semNome ? `<i>${i.semNome} sem nome</i>` : ""].filter(Boolean).join("<br>") || "—"}</td>
+      <td class="num">${i.adultos}</td><td class="num">${i.criancas}</td></tr>`).join("")}
+    <tr class="total"><td colspan="4">TOTAL DO DIA — ${pl(l.aptos, "apto")}</td><td class="num">${l.adultos}</td><td class="num">${l.criancas}</td></tr>
+    </tbody></table>`;
+}
+// tela: resumo simples por dia + a relação de cada dia ao clicar + a conta detalhada escondida
 function tabelaConsumo(emp, x) {
   const n = (v, s) => v ? s + v : "0";
   return `<h3 class="con-tit">${esc(EMP[emp])} — ${br(x.periodo[0])} a ${br(x.periodo[1])}</h3>
     <p class="hint" style="margin:0 0 6px">${esc(x.arquivo)} · ${x.ck ? `previsão de check-in: ${esc(x.ck.arquivo)}` : "<b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>
+    <table class="con"><thead><tr><th>Dia</th><th class="num">Aptos</th><th class="num">Adultos</th><th class="num">Crianças</th><th class="num">Pessoas com café</th></tr></thead><tbody>
+      ${x.linhas.map(l => `<tr><td>${diaSemana(l.dia)} ${br(l.dia)}</td><td class="num">${l.aptos}</td><td class="num">${l.adultos}</td><td class="num">${l.criancas}</td><td class="num"><b>${l.pessoas}</b></td></tr>`).join("")}
+      <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.aptos}</td><td class="num">${x.total.adultos}</td><td class="num">${x.total.criancas}</td><td class="num"><b>${x.total.pessoas}</b></td></tr>
+    </tbody></table>
+    ${x.linhas.map(l => `<details class="con-dia"><summary>📋 ${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")} (ver relação)</summary>${tabelaRelacaoDia(l)}</details>`).join("")}
+    <details class="con-dia"><summary>🧮 Como a conta foi feita (PDF × regras)</summary>
     <div style="overflow-x:auto"><table class="con">
       <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (≥ ${RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
         <th class="num">− Chegaram à tarde</th><th class="num">Aptos com café</th><th class="num">Pessoas com café</th></tr></thead>
@@ -1220,7 +1241,33 @@ function tabelaConsumo(emp, x) {
         <td class="num">${l.aptos}</td><td class="num"><b>${l.pessoas}</b></td></tr>`).join("")}
         <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.pdfSim}</td><td class="num">${n(x.total.comRegra, "+")}</td><td class="num">${n(x.total.semRegra, "−")}</td>
           <td class="num">${n(x.total.checkins, "−")}</td><td class="num">${x.total.aptos}</td><td class="num"><b>${x.total.pessoas}</b></td></tr>
-      </tbody></table></div>`;
+      </tbody></table></div></details>`;
+}
+// impressão: uma página por dia (relação) e, no final, o resumo do período inteiro
+function htmlImpressaoConsumo() {
+  const emps = Object.keys(EMP).filter(e => calcularConsumo(e));
+  const calc = Object.fromEntries(emps.map(e => [e, calcularConsumo(e)]));
+  const cab = (titulo, sub, dir) => `<div class="r-head"><div><div class="r-tit">${titulo}</div><div class="r-sub">${sub}</div></div><div class="r-data">${dir}</div></div>`;
+  let h = "";
+  for (const e of emps) for (const l of calc[e].linhas) {
+    h += `<section class="pag">${cab("RELAÇÃO DO CAFÉ DA MANHÃ", esc(EMP[e]) + " · consumo do período", `${diaSemana(l.dia)}<b>${br(l.dia)}</b>`)}
+      <p class="r-obs"><b>${pl(l.pessoas, "pessoa")} com café</b> (${pl(l.adultos, "adulto")}${l.criancas ? `, ${pl(l.criancas, "criança")}` : ""}) em ${pl(l.aptos, "apto")}.</p>
+      ${tabelaRelacaoDia(l)}</section>`;
+  }
+  // resumo final
+  const dias = [...new Set(emps.flatMap(e => calc[e].linhas.map(l => l.dia)))].sort();
+  const v = (e, d, k) => { const l = calc[e].linhas.find(x => x.dia === d); return l ? l[k] : 0; };
+  h += `<section>${cab("CONSUMO DO CAFÉ — RESUMO DO PERÍODO", emps.map(e => esc(EMP[e])).join(" · "), `período<b>${br(dias[0])} a ${br(dias[dias.length - 1])}</b>`)}
+    <table><thead><tr><th>Dia</th>${emps.map(e => `<th class="num">${esc(EMP[e])}<br><small>aptos · pessoas</small></th>`).join("")}<th class="num">Total de cafés</th></tr></thead><tbody>
+    ${dias.map(d => `<tr><td>${diaSemana(d)} ${br(d)}</td>${emps.map(e => `<td class="num">${v(e, d, "aptos")} · <b>${v(e, d, "pessoas")}</b></td>`).join("")}
+      <td class="num"><b>${emps.reduce((s, e) => s + v(e, d, "pessoas"), 0)}</b></td></tr>`).join("")}
+    <tr class="total"><td>TOTAL DO PERÍODO</td>${emps.map(e => `<td class="num">${calc[e].total.aptos} · <b>${calc[e].total.pessoas}</b></td>`).join("")}
+      <td class="num"><b>${emps.reduce((s, e) => s + calc[e].total.pessoas, 0)}</b></td></tr></tbody></table>
+    ${emps.map(e => `<p class="r-obs">${esc(EMP[e])}: ${esc(calc[e].arquivo)}${calc[e].ck ? ` · previsão de check-in: ${esc(calc[e].ck.arquivo)}` : " · <b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>`).join("")}
+    <div class="r-assin"><div>Recepção (nome / assinatura)</div><div>Restaurante (nome / assinatura)</div></div>
+    <div class="r-rodape">Gerado em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
+      Regras: reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; quem chegou à tarde só toma café no dia seguinte.</div></section>`;
+  return h;
 }
 function htmlConsumo() {
   const emps = Object.keys(EMP).filter(e => calcularConsumo(e));
@@ -1247,10 +1294,7 @@ $("conResultado").addEventListener("click", e => {
   if (e.target.id === "btnConLimpar") { for (const k in consumo) delete consumo[k]; renderConsumo(); }
   if (e.target.id === "btnConImprimir") {
     imprimindoConsumo = true;
-    $("relatorio").innerHTML = `<div class="r-head"><div><div class="r-tit">CONSUMO DO CAFÉ DA MANHÃ</div><div class="r-sub">9006 Suites · Reserva Madero</div></div>
-      <div class="r-data">período</div></div>${htmlConsumo()}
-      <div class="r-rodape">Gerado em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
-      Regras: reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; quem chegou à tarde só toma café no dia seguinte.</div>`;
+    $("relatorio").innerHTML = htmlImpressaoConsumo();
     window.print();
   }
 });

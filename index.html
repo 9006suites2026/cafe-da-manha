@@ -103,6 +103,11 @@ label.ck-linha input{margin-top:3px}
 table.con{margin-bottom:10px}
 table.con tr.total td{font-weight:700;background:var(--soft);border-top:2px solid var(--line)}
 h3.con-tit{margin:16px 0 4px}
+details.con-dia{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0;background:#fff}
+details.con-dia summary{cursor:pointer;font-size:14px}
+details.con-dia[open]{background:var(--soft)}
+details.con-dia[open] summary{margin-bottom:8px}
+@media print{ #relatorio section.pag{break-after:page} #relatorio section{break-inside:auto} }
 .tag.ck-tag-sai{background:#f3d9d5;color:var(--danger);font-weight:600}
 .tag.ck-tag-fica{background:#dcefd5;color:#2f5f1f;font-weight:600}
 label.ck-linha.ck-sai > span{color:var(--muted)}
