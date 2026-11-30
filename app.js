@@ -616,6 +616,8 @@ function interpretarPdf(linhas) {
     if (T.startsWith("REFEICOES DO DIA")) { if (/^\d+$/.test(c.cafe || "")) { if (diaria) totalPorDia[diaria] = +c.cafe; if (totalPdf === null) totalPdf = +c.cafe; } continue; }
     const cafe = semAcento(c.cafe);
     if (!c.hospede || !/^\d+$/.test(c.reserva || "") || !/^(SIM|NAO)$/.test(cafe)) continue;
+    // nome muito longo "invade" a coluna Faixa Etária: "... SOARES Adulto" -> nome + faixa
+    if (!c.faixa) { const mf = c.hospede.match(/\s+(adulto|crian\S*(?:\s+\d.*)?)$/i); if (mf) { c.faixa = mf[1]; c.hospede = c.hospede.slice(0, mf.index).trim(); } }
     const uh = (c.uh || "").match(/^(\S+)\s*-\s*(.*)$/);
     // Controle de Pensão: quem decide o café é o nº da reserva (a partir de 20208 = COM; abaixo = SEM).
     // cafeRegra guarda quando a regra muda o que o PDF dizia: "com" (PDF dizia NÃO) ou "sem" (PDF dizia SIM).
@@ -1196,15 +1198,22 @@ function calcularConsumo(emp) {
     const chegou = new Set(ck ? ck.checkins.filter(x => x.entrada === dia && !(x.hora && x.hora < "12:00")).map(x => String(x.reserva).trim()) : []);
     const fica = pes.filter(p => !chegou.has(String(p.reserva).trim()));
     const com = fica.filter(p => p.cafe);
-    // a relação do dia: aptos que tomaram café (titular, acompanhantes, adultos, crianças)
-    const relacao = agruparPorApto(com).filter(i => i.cafe)
-      .map(i => ({ ...i, acompanhante: juntarAcomp(semTitular(i.acompanhante, i.hospede)) }));
+    // a relação do dia: TODOS os aptos do PDF naquele dia, com Café SIM/NÃO e o motivo
+    const motivo = i => i.cafe
+      ? (i.regra === true ? `reserva a partir de ${RESERVA_COM_CAFE}` : "PDF: SIM")
+      : (i.regra === false ? `reserva abaixo de ${RESERVA_COM_CAFE}` : "PDF: NÃO");
+    const limpar = i => ({ ...i, acompanhante: juntarAcomp(semTitular(i.acompanhante, i.hospede)) });
+    const relacao = [
+      ...agruparPorApto(fica).map(i => ({ ...limpar(i), motivo: motivo(i) })),
+      ...agruparPorApto(pes.filter(p => chegou.has(String(p.reserva).trim()))).map(i => ({ ...limpar(i), cafe: false, motivo: "chegou à tarde (café no dia seguinte)" }))
+    ].sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }) || String(a.reserva).localeCompare(String(b.reserva)));
+    const comCafe = relacao.filter(i => i.cafe);
     return {
       dia, pdfSim: pes.filter(p => p.cafePdf).length, rodape: r.totalPorDia[dia] ?? null,
       comRegra: pes.filter(p => p.cafeRegra === "com").length, semRegra: pes.filter(p => p.cafeRegra === "sem").length,
       checkins: pes.filter(p => p.cafe && chegou.has(String(p.reserva).trim())).length,
-      pessoas: com.length, aptos: relacao.length, relacao,
-      adultos: relacao.reduce((s, i) => s + i.adultos, 0), criancas: relacao.reduce((s, i) => s + i.criancas, 0)
+      pessoas: com.length, aptos: comCafe.length, aptosSem: relacao.length - comCafe.length, relacao,
+      adultos: comCafe.reduce((s, i) => s + i.adultos, 0), criancas: comCafe.reduce((s, i) => s + i.criancas, 0)
     };
   });
   const soma = k => linhas.reduce((s, l) => s + (l[k] || 0), 0);
@@ -1213,12 +1222,15 @@ function calcularConsumo(emp) {
 }
 // lista de aptos de um dia (mesmo formato da relação do café)
 function tabelaRelacaoDia(l) {
-  if (!l.relacao.length) return `<p class="hint">Ninguém com café neste dia.</p>`;
-  return `<table class="con con-lista"><thead><tr><th style="width:8%">Apto</th><th style="width:9%">Reserva</th><th>Hóspede</th><th>Acompanhante(s)</th><th class="num" style="width:6%">Ad.</th><th class="num" style="width:6%">Cr.</th></tr></thead><tbody>
-    ${l.relacao.map(i => `<tr><td><b>${esc(i.apto)}</b></td><td>${esc(i.reserva)}</td><td>${esc(i.hospede) || "—"}</td>
+  if (!l.relacao.length) return `<p class="hint">Ninguém neste dia.</p>`;
+  return `<table class="con con-lista"><thead><tr><th style="width:7%">Apto</th><th style="width:8%">Reserva</th><th>Hóspede</th><th>Acompanhante(s)</th>
+      <th class="num" style="width:5%">Ad.</th><th class="num" style="width:5%">Cr.</th><th class="num" style="width:8%">Café</th><th style="width:17%">Motivo</th></tr></thead><tbody>
+    ${l.relacao.map(i => `<tr class="${i.cafe ? "" : "sem"}"><td><b>${esc(i.apto)}</b></td><td>${esc(i.reserva)}</td><td>${esc(i.hospede) || "—"}</td>
       <td>${[...listaAcomp(i.acompanhante).map(esc), i.semNome ? `<i>${i.semNome} sem nome</i>` : ""].filter(Boolean).join("<br>") || "—"}</td>
-      <td class="num">${i.adultos}</td><td class="num">${i.criancas}</td></tr>`).join("")}
-    <tr class="total"><td colspan="4">TOTAL DO DIA — ${pl(l.aptos, "apto")}</td><td class="num">${l.adultos}</td><td class="num">${l.criancas}</td></tr>
+      <td class="num">${i.adultos}</td><td class="num">${i.criancas}</td>
+      <td class="num ${i.cafe ? "cafe-sim" : "cafe-nao"}">${i.cafe ? "SIM" : "NÃO"}</td><td><small>${esc(i.motivo)}</small></td></tr>`).join("")}
+    <tr class="total"><td colspan="4">TOTAL COM CAFÉ — ${pl(l.aptos, "apto")}${l.aptosSem ? ` · ${l.aptosSem} apto(s) sem café` : ""}</td>
+      <td class="num">${l.adultos}</td><td class="num">${l.criancas}</td><td class="num">${l.pessoas}</td><td></td></tr>
     </tbody></table>`;
 }
 // tela: resumo simples por dia + a relação de cada dia ao clicar + a conta detalhada escondida
