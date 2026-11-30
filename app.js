@@ -1368,15 +1368,13 @@ function calcularConsumo(emp) {
     const chegou = new Set(ck ? ck.checkins.filter(x => x.entrada === dia && !(x.hora && x.hora < "12:00")).map(x => String(x.reserva).trim()) : []);
     const fica = pes.filter(p => !chegou.has(String(p.reserva).trim()));
     const com = fica.filter(p => p.cafe);
-    // a relação do dia: TODOS os aptos do PDF naquele dia, com Café SIM/NÃO e o motivo
+    // a relação do dia: os aptos hospedados naquele dia, com Café SIM/NÃO e o motivo.
+    // Quem chegou à tarde (check-in do dia) NÃO aparece: ainda não estava no hotel na hora do café.
     const motivo = i => i.cafe
       ? (i.regra === true ? textoRegraCom(emp) : "PDF: SIM")
       : (i.regra === false ? `reserva abaixo de ${RESERVA_COM_CAFE}` : "PDF: NÃO");
     const limpar = i => ({ ...i, acompanhante: juntarAcomp(semTitular(i.acompanhante, i.hospede)) });
-    const relacao = [
-      ...agruparPorApto(fica).map(i => ({ ...limpar(i), motivo: motivo(i) })),
-      ...agruparPorApto(pes.filter(p => chegou.has(String(p.reserva).trim()))).map(i => ({ ...limpar(i), cafe: false, motivo: "chegou à tarde (café no dia seguinte)" }))
-    ].sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }) || String(a.reserva).localeCompare(String(b.reserva)));
+    const relacao = agruparPorApto(fica).map(i => ({ ...limpar(i), motivo: motivo(i) })).sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }) || String(a.reserva).localeCompare(String(b.reserva)));
     const comCafe = relacao.filter(i => i.cafe);
     return {
       dia, pdfSim: pes.filter(p => p.cafePdf).length, rodape: r.totalPorDia[dia] ?? null,
