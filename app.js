@@ -411,7 +411,7 @@ function renderRelacao() {
   let s = "";
   for (const k in EMP) {
     const o = res.emp[k];
-    s += `<div class="stat e${k}"><div class="lbl">${EMP[k]}</div><div class="n">${o.tot}</div>
+    s += `<div class="stat e${k}"><span class="logo-emp l${k} stat-logo" role="img" aria-label="Logo ${EMP[k]}"></span><div class="lbl">${EMP[k]}</div><div class="n">${o.tot}</div>
       <div class="t">${pessoas(o.totA, o.totC)} · ${pl(o.aptosCafe, "apto")} com café${o.semCafe ? ` · ${o.semCafe} sem café` : ""}${o.exA + o.exC ? ` · +${o.exA + o.exC} extra` : ""}</div></div>`;
   }
   s += `<div class="stat"><div class="lbl">Total do café</div><div class="n">${res.T}</div><div class="t">${pessoas(res.A, res.C)}</div></div>`;
@@ -431,7 +431,7 @@ function renderRelacao() {
         <td>${r.cafe ? "" : '<span class="tag no">sem café</span> '}${saidaIncerta(r) ? "" : r.checkout === diaSel ? '<span class="tag out">sai hoje</span>' : "até " + brCurto(r.checkout)}</td></tr>`).join("");
       if (!rows) rows = `<tr><td colspan="5" class="empty">Nenhum apartamento hospedado neste dia.</td></tr>`;
       else rows += `<tr class="foot"><td colspan="2">Com café: ${pl(o.aptosCafe, "apto")}${o.semCafe ? ` · sem café: ${o.semCafe}` : ""}</td><td class="num">${o.adultos}</td><td class="num">${o.criancas}</td><td></td></tr>`;
-      l += `<div class="card"><h3 class="row" style="justify-content:space-between;align-items:center"><span class="tag e${k}">${EMP[k]}</span>
+      l += `<div class="card"><h3 class="row" style="justify-content:space-between;align-items:center"><span class="emp-tit"><span class="logo-emp l${k}" aria-hidden="true"></span>${EMP[k]}</span>
         ${!hist && (o.aptos.length || o.exA + o.exC) ? `<button class="btn danger small noprint" data-excluir="${k}" title="Tira este dia da relação do ${EMP[k]}"><svg class="i" aria-hidden="true"><use href="#i-lixo"/></svg>Excluir relação do dia</button>` : ""}</h3>
         <table><thead><tr><th>Apto</th><th>Hóspede</th><th class="num">Ad.</th><th class="num">Cr.</th><th>Saída</th></tr></thead><tbody>${rows}</tbody></table>
         ${hist ? (o.exA + o.exC ? `<div class="extras"><span>Extras do dia: <b>${pessoas(o.exA, o.exC)}</b></span></div>` : "")
