@@ -715,8 +715,17 @@ async function linhasDoDoc(doc) {
 // Café/Pensão" usa outro código (de hospedagem) e já vem filtrada só com quem tem café.
 const RESERVA_COM_CAFE = 20208;
 const cafeAuto = res => /^\d+$/.test(String(res || "").trim()) && +String(res).trim() >= RESERVA_COM_CAFE;
-// Regra nos dois sentidos: nº a partir de 20208 = COM café; abaixo = SEM café; sem nº = null (segue o PDF)
-const regraCafe = res => /^\d+$/.test(String(res || "").trim()) ? cafeAuto(res) : null;
+// Regra nos dois sentidos: nº a partir de 20208 = COM café; abaixo = SEM café; sem nº = null (segue o PDF).
+// A regra do nº é só do 9006 Suites: no Reserva Madero o café é SEMPRE incluso.
+const CAFE_SEMPRE = { madero: true };
+const regraCafe = (res, emp) => CAFE_SEMPRE[emp] ? true : /^\d+$/.test(String(res || "").trim()) ? cafeAuto(res) : null;
+// aplica a regra do empreendimento a uma pessoa lida do Controle de Pensão
+function regraDoEmp(p, emp) {
+  if (p.cafePdf === undefined) return p;   // Listagem: já vem só com quem tem café
+  const regra = regraCafe(p.reserva, emp), cafe = regra === null ? p.cafePdf : regra;
+  return { ...p, regra, cafe, cafeRegra: cafe === p.cafePdf ? false : (cafe ? "com" : "sem") };
+}
+const textoRegraCom = emp => CAFE_SEMPRE[emp] ? `${EMP[emp]}: café sempre incluso` : `reserva a partir de ${RESERVA_COM_CAFE}`;
 
 const COLS = { HOSPEDE: "hospede", FAIXA: "faixa", PENSAO: "pensao", UH: "uh", RESERVA: "reserva", CAFE: "cafe", ALMOCO: "almoco", JANTAR: "jantar" };
 function celulas(l, cols) {
@@ -894,7 +903,8 @@ function aplicarCheckins(recalcular) {
 function montarItens() {
   const ck = imp.checkins;
   const tirar = new Set(ck && ck.ativo ? ck.lista.filter(x => x.retirar).map(x => String(x.reserva).trim()) : []);
-  const pessoas = imp.pessoasOrig.filter(p => !tirar.has(String(p.reserva).trim()));
+  const empAtual = imp.empDetectado || $("pdfEmp").value;
+  const pessoas = imp.pessoasOrig.filter(p => !tirar.has(String(p.reserva).trim())).map(p => regraDoEmp(p, empAtual));
   // conferência com o total do PDF: conta só quem o PDF marca com café (os da regra 20208 ficam à parte)
   // conferência com o total do PDF: conta o que o PDF marca com café; o efeito da regra 20208 aparece à parte
   imp.simLidos = pessoas.filter(p => p.cafePdf ?? p.cafe).length;
@@ -968,7 +978,8 @@ function renderRevisao() {
   const pessoasCafe = imp.itens.filter(i => i.cafe).reduce((s, i) => s + (+i.adultos || 0) + (+i.criancas || 0), 0);
   const semNomeTotal = imp.itens.reduce((s, i) => { const nomes = listaAcomp(i.acompanhante); return s + Math.max(0, qtdAcomp(i.adultos, i.criancas, nomes) - nomes.length); }, 0);
   let aviso = "";
-  const regraTxt = (imp.pelaRegra ? ` <b>+${imp.pelaRegra}</b> com café pela regra (reserva a partir de ${RESERVA_COM_CAFE}).` : "")
+  const empRev = imp.empDetectado || $("pdfEmp").value;
+  const regraTxt = (imp.pelaRegra ? ` <b>+${imp.pelaRegra}</b> com café pela regra (${textoRegraCom(empRev)}).` : "")
     + (imp.semPelaRegra ? ` <b>−${imp.semPelaRegra}</b> sem café pela regra (reserva abaixo de ${RESERVA_COM_CAFE}).` : "");
   if (imp.totalPdf !== null) aviso = imp.totalPdf === imp.simLidos
     ? `<span class="okb">✓ O PDF diz ${imp.totalPdf} cafés e foram lidos ${imp.simLidos}.${regraTxt}</span>`
@@ -1033,7 +1044,7 @@ function renderRevisao() {
         <td class="c-cr" data-label="Crianças"><input type="number" min="0" data-i="${n}" data-f="criancas" value="${num(i.criancas)}"></td>
         <td class="c-cafe" data-label="Café"><select data-i="${n}" data-f="cafe"><option value="1"${i.cafe ? " selected" : ""}>COM café</option><option value="0"${i.cafe ? "" : " selected"}>SEM café</option></select>
           ${i.cafeMantido ? '<small>mantido: conferido antes como COM café</small>'
-            : i.cafeRegra === "com" ? `<small>pela regra: reserva a partir de ${RESERVA_COM_CAFE}</small>`
+            : i.cafeRegra === "com" ? `<small>pela regra: ${esc(textoRegraCom(empRev))}</small>`
             : i.cafeRegra === "sem" ? `<small>pela regra: reserva abaixo de ${RESERVA_COM_CAFE} (o PDF diz SIM)</small>` : ""}</td>
         <td class="c-obs" data-label="Obs."><input data-i="${n}" data-f="obs" value="${esc(i.obs)}"></td>
         <td class="c-rm"><button class="btn danger small" data-rm="${n}" title="Tirar da importação">✕</button></td></tr>`).join("")}
@@ -1282,7 +1293,7 @@ $("pdfRevisao").addEventListener("input", e => {
   if (f === "cafe") { it.cafeMantido = false; it.cafeRegra = false; }
   // corrigiu o nº da reserva na conferência para 20208 ou mais: já entra com café
   if (f === "reserva") {   // corrigiu o nº da reserva na conferência: a regra do 20208 vale de novo
-    const r = regraCafe(el.value);
+    const r = regraCafe(el.value, imp.empDetectado || $("pdfEmp").value);
     if (r !== null && r !== it.cafe) { it.cafe = r; it.cafeRegra = r ? "com" : "sem"; it.cafeMantido = false; }
   }
   if (f === "saida") it.saidaDefinida = true;
@@ -1301,7 +1312,8 @@ $("pdfRevisao").addEventListener("change", e => {
   if (el.dataset.aus !== undefined) { imp.ausentes[+el.dataset.aus].encerrar = el.checked; return; }
   if (["cafe", "adultos", "criancas", "saida", "conferida", "reserva"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
 });
-$("pdfEmp").addEventListener("change", () => { if (imp) { aplicarCheckins(true); prepararImportacao(); renderRevisao(); } });
+// trocou o empreendimento: refaz a lista (a regra do café é diferente em cada um)
+$("pdfEmp").addEventListener("change", () => { if (imp) { if (!imp.empDetectado) imp.itens = []; aplicarCheckins(true); prepararImportacao(); renderRevisao(); } });
 $("pdfRevisao").addEventListener("click", e => {
   if (!imp) return;
   if (e.target.dataset.rm !== undefined) { imp.itens.splice(+e.target.dataset.rm, 1); renderRevisao(); }
@@ -1352,13 +1364,13 @@ function calcularConsumo(emp) {
   const z = consumo[emp]; if (!z || !z.pensao) return null;
   const r = z.pensao.r, ck = z.ck ? z.ck.c : null;
   const linhas = r.dias.map(dia => {
-    const pes = r.pessoas.filter(p => p.dia === dia);
+    const pes = r.pessoas.filter(p => p.dia === dia).map(p => regraDoEmp(p, emp));
     const chegou = new Set(ck ? ck.checkins.filter(x => x.entrada === dia && !(x.hora && x.hora < "12:00")).map(x => String(x.reserva).trim()) : []);
     const fica = pes.filter(p => !chegou.has(String(p.reserva).trim()));
     const com = fica.filter(p => p.cafe);
     // a relação do dia: TODOS os aptos do PDF naquele dia, com Café SIM/NÃO e o motivo
     const motivo = i => i.cafe
-      ? (i.regra === true ? `reserva a partir de ${RESERVA_COM_CAFE}` : "PDF: SIM")
+      ? (i.regra === true ? textoRegraCom(emp) : "PDF: SIM")
       : (i.regra === false ? `reserva abaixo de ${RESERVA_COM_CAFE}` : "PDF: NÃO");
     const limpar = i => ({ ...i, acompanhante: juntarAcomp(semTitular(i.acompanhante, i.hospede)) });
     const relacao = [
@@ -1403,7 +1415,7 @@ function tabelaConsumo(emp, x) {
     ${x.linhas.map(l => `<details class="con-dia"><summary>📋 ${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")} (ver relação)</summary>${tabelaRelacaoDia(l)}</details>`).join("")}
     <details class="con-dia"><summary>🧮 Como a conta foi feita (PDF × regras)</summary>
     <div style="overflow-x:auto"><table class="con">
-      <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (≥ ${RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
+      <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (${CAFE_SEMPRE[emp] ? "café sempre incluso" : "≥ " + RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
         <th class="num">− Chegaram à tarde</th><th class="num">Aptos com café</th><th class="num">Pessoas com café</th></tr></thead>
       <tbody>${x.linhas.map(l => `<tr><td>${diaSemana(l.dia)} ${br(l.dia)}</td>
         <td class="num">${l.pdfSim}${l.rodape !== null && l.rodape !== l.pdfSim ? ` <span class="tag mudou">rodapé ${l.rodape}</span>` : ""}</td>
@@ -1436,7 +1448,7 @@ function htmlImpressaoConsumo() {
     ${emps.map(e => `<p class="r-obs">${esc(EMP[e])}: ${esc(calc[e].arquivo)}${calc[e].ck ? ` · previsão de check-in: ${esc(calc[e].ck.arquivo)}` : " · <b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>`).join("")}
     <div class="r-assin"><div>Recepção (nome / assinatura)</div><div>Restaurante (nome / assinatura)</div></div>
     <div class="r-rodape">Gerado em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
-      Regras: reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; quem chegou à tarde só toma café no dia seguinte.</div></section>`;
+      Regras: 9006 Suites — reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; Reserva Madero — café sempre incluso; quem chegou à tarde só toma café no dia seguinte.</div></section>`;
   return h;
 }
 function htmlConsumo() {
@@ -1520,7 +1532,9 @@ function limparForm() {
 }
 // reserva nova com número acima de 20208 já marca café incluso
 // reserva nova: o nº decide o café (a partir de 20208 = COM; abaixo = SEM). Dá para mudar à mão depois.
-$("fReserva").addEventListener("input", () => { const r = regraCafe($("fReserva").value); if (!editId && r !== null) $("fCafe").checked = r; });
+const regraForm = () => { const r = regraCafe($("fReserva").value, $("fEmp").value); if (!editId && r !== null) $("fCafe").checked = r; };
+$("fReserva").addEventListener("input", regraForm);
+$("fEmp").addEventListener("change", regraForm);
 $("fIn").onchange = () => { if ($("fIn").value && (!$("fOut").value || $("fOut").value <= $("fIn").value)) $("fOut").value = addDays($("fIn").value, 1); };
 $("formRes").onsubmit = async e => {
   e.preventDefault();
