@@ -143,5 +143,5 @@ create policy "equipe acessa historico" on public.historico for all to authentic
   using ((select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)) = false)
   with check ((select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)) = false);
 revoke all on public.historico from anon;
-revoke delete on public.historico from authenticated;
+revoke delete, truncate, references, trigger on public.historico from authenticated;
 grant select, insert, update on public.historico to authenticated;
