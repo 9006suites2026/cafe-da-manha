@@ -118,8 +118,10 @@ function setStatus(tipo, txt) { const s = $("status"); s.className = "status " +
 
 // ---------- camada de gravação (local ou Supabase) ----------
 const okOuErro = r => { if (r && r.error) throw r.error; return r && r.data; };
+// café escolhido à mão pela recepção ("com" / "sem"): vale nos dias seguintes da mesma estadia
+const cafeManualOk = v => v === "com" || v === "sem" ? v : "";
 const linhaReserva = r => ({ id: r.id, emp: r.emp, apto: String(r.apto), hospede: r.hospede || "", acompanhante: r.acompanhante || "", reserva: String(r.reserva || ""), saida_definida: !saidaIncerta(r),
-  conferida: !!r.conferida, conferida_em: r.conferida ? (r.conferida_em || null) : null, conferida_por: r.conferida ? String(r.conferida_por || "").slice(0, 200) : "", adultos: +r.adultos || 0, criancas: +r.criancas || 0, checkin: r.checkin, checkout: r.checkout, cafe: !!r.cafe, obs: r.obs || "" });
+  conferida: !!r.conferida, conferida_em: r.conferida ? (r.conferida_em || null) : null, conferida_por: r.conferida ? String(r.conferida_por || "").slice(0, 200) : "", cafe_manual: cafeManualOk(r.cafe_manual), adultos: +r.adultos || 0, criancas: +r.criancas || 0, checkin: r.checkin, checkout: r.checkout, cafe: !!r.cafe, obs: r.obs || "" });
 const linhasExtras = avulsos => Object.entries(avulsos || {}).flatMap(([dia, emps]) => Object.entries(emps || {}).filter(([emp]) => EMP[emp]).map(([emp, v]) => ({ dia, emp, adultos: +v.a || 0, criancas: +v.c || 0 })));
 
 // Grava: no modo local salva no navegador; no online executa fn (chamadas ao Supabase).
@@ -196,7 +198,7 @@ const itemValido = i => i && typeof i === "object" && typeof i.nome === "string"
 async function carregar() {
   const lim = addDays(hoje(), -DIAS_HISTORICO);
   const [reservas, extras, c] = await Promise.all([
-    buscarTudo(() => sb.from("reservas").select("id,emp,apto,reserva,saida_definida,conferida,conferida_em,conferida_por,hospede,acompanhante,adultos,criancas,checkin,checkout,cafe,obs").gte("checkout", lim).order("checkin").order("id")),
+    buscarTudo(() => sb.from("reservas").select("id,emp,apto,reserva,saida_definida,conferida,conferida_em,conferida_por,cafe_manual,hospede,acompanhante,adultos,criancas,checkin,checkout,cafe,obs").gte("checkout", lim).order("checkin").order("id")),
     buscarTudo(() => sb.from("extras").select("dia,emp,adultos,criancas").gte("dia", lim).order("dia").order("emp")),
     sb.from("config").select("itens,margem").eq("id", 1).maybeSingle()
   ]);
@@ -998,9 +1000,14 @@ function prepararImportacao(tudo = true) {
     i._pronto = true;
     const p = i.pdf, ex = acharEstadia(emp, p.reserva, p.apto);
     Object.assign(i, { apto: p.apto, reserva: p.reserva, hospede: p.hospede, acompanhante: p.acompanhante, adultos: p.adultos, criancas: p.criancas, cafe: p.cafe, obs: p.obs });
-    i.exId = ex ? ex.id : null; i.cafeMantido = false;
+    i.exId = ex ? ex.id : null; i.cafeMantido = false; i.cafeManual = "";
+    // café marcado à mão em outro dia da mesma estadia (COM ou SEM) vale de novo hoje, mesmo contra o PDF e a regra
+    const manual = ex ? cafeManualOk(ex.cafe_manual)
+      // estadias gravadas antes desta marca existir: COM café abaixo de 20208 só pode ter sido escolha de vocês
+      || (ex.cafe && !p.cafe && (ex.conferida || p.regra === false || p.regra === null || p.regra === undefined) ? "com" : "") : "";
+    if (manual) { i.cafeManual = manual; i.cafe = manual === "com"; i.cafeMantido = i.cafe !== p.cafe; }
     // "conferida" continua valendo no dia seguinte, a não ser que o PDF traga algo diferente
-    const mudou = !!ex && (num(ex.adultos) !== num(p.adultos) || num(ex.criancas) !== num(p.criancas) || (p.cafe && !ex.cafe));
+    const mudou = !!ex && (num(ex.adultos) !== num(p.adultos) || num(ex.criancas) !== num(p.criancas) || (i.cafe && !ex.cafe));
     i.conferida = !!(ex && ex.conferida && !mudou);
     i.mudou = !!(ex && ex.conferida && mudou);
     i.confEm = i.conferida ? ex.conferida_em : null; i.confPor = i.conferida ? ex.conferida_por : "";
@@ -1009,9 +1016,6 @@ function prepararImportacao(tudo = true) {
       // acompanhantes já digitados valem, mas nunca repetindo o titular de agora
       // (ex.: o quarto tinha "Yasmim + José" e agora o PDF traz só o José como titular)
       i.acompanhante = juntarAcomp(semTitular(ex.acompanhante || p.acompanhante, i.hospede));
-      // já estava COM café e agora viria SEM: mantém COM só se foi uma escolha de vocês (reserva conferida)
-      // ou se não há regra pelo nº (ex.: Listagem); abaixo de 20208 sem conferência, vale a regra
-      if (!p.cafe && ex.cafe && (ex.conferida || p.regra === null || p.regra === undefined)) { i.cafe = true; i.cafeMantido = true; }
       const obsEx = String(ex.obs || "").split(" · ").filter(o => o && !o.startsWith("Sem café:"));
       i.obs = [...obsEx, p.obs].filter(Boolean).join(" · ");
       i.checkin = ex.checkin < ontem ? ex.checkin : ontem;
@@ -1100,7 +1104,8 @@ function renderRevisao() {
         <td class="c-ad" data-label="Adultos"><input type="number" min="0" data-i="${n}" data-f="adultos" value="${num(i.adultos)}"></td>
         <td class="c-cr" data-label="Crianças"><input type="number" min="0" data-i="${n}" data-f="criancas" value="${num(i.criancas)}"></td>
         <td class="c-cafe" data-label="Café"><select data-i="${n}" data-f="cafe"><option value="1"${i.cafe ? " selected" : ""}>COM café</option><option value="0"${i.cafe ? "" : " selected"}>SEM café</option></select>
-          ${i.cafeMantido ? '<small>mantido: conferido antes como COM café</small>'
+          ${i.cafeMantido ? `<small>mantido: marcado ${i.cafe ? "COM" : "SEM"} café nos dias anteriores (sem essa marca seria ${i.pdf.cafe ? "COM" : "SEM"})</small>`
+            : i.cafeManual ? `<small>marcado à mão: ${i.cafe ? "COM" : "SEM"} café</small>`
             : i.cafeRegra === "com" ? `<small>pela regra: ${esc(textoRegraCom(empRev))}</small>`
             : i.cafeRegra === "sem" ? `<small>pela regra: reserva abaixo de ${RESERVA_COM_CAFE} (o PDF diz SIM)</small>` : ""}</td>
         <td class="c-obs" data-label="Obs."><input data-i="${n}" data-f="obs" value="${esc(i.obs)}"></td>
@@ -1131,7 +1136,7 @@ async function salvarImportacao() {
       id, emp, apto, reserva, hospede: String(i.hospede).trim(), acompanhante: String(i.acompanhante).trim(),
       adultos: Math.max(0, parseInt(i.adultos) || 0), criancas: Math.max(0, parseInt(i.criancas) || 0),
       checkin: ex && ex.checkin < i.checkin ? ex.checkin : i.checkin, checkout: saida,
-      cafe: !!i.cafe, obs: String(i.obs).trim(), saida_definida: !!i.saidaDefinida,
+      cafe: !!i.cafe, cafe_manual: cafeManualOk(i.cafeManual), obs: String(i.obs).trim(), saida_definida: !!i.saidaDefinida,
       conferida: !!i.conferida, conferida_em: i.conferida ? (i.confEm || new Date().toISOString()) : null,
       conferida_por: i.conferida ? (i.confPor || usuarioEmail || "este computador") : ""
     };
@@ -1349,11 +1354,11 @@ $("pdfRevisao").addEventListener("input", e => {
   const it = imp.itens[+el.dataset.i], f = el.dataset.f;
   if (f === "conferida") { it.conferida = el.checked; it.mudou = false; if (!el.checked) { it.confEm = null; it.confPor = ""; } return; }
   it[f] = f === "cafe" ? el.value === "1" : el.value;
-  if (f === "cafe") { it.cafeMantido = false; it.cafeRegra = false; }
-  // corrigiu o nº da reserva na conferência para 20208 ou mais: já entra com café
+  // mudou o café à mão: fica guardado e vale nos próximos dias da estadia (voltou ao que o PDF diz = sem marca)
+  if (f === "cafe") { it.cafeMantido = false; it.cafeRegra = false; it.cafeManual = it.cafe === it.pdf.cafe ? "" : (it.cafe ? "com" : "sem"); }
   if (f === "reserva") {   // corrigiu o nº da reserva na conferência: a regra do 20208 vale de novo
     const r = regraCafe(el.value, imp.empDetectado || $("pdfEmp").value);
-    if (r !== null && r !== it.cafe) { it.cafe = r; it.cafeRegra = r ? "com" : "sem"; it.cafeMantido = false; }
+    if (r !== null && r !== it.cafe) { it.cafe = r; it.cafeRegra = r ? "com" : "sem"; it.cafeMantido = false; it.cafeManual = ""; }
   }
   if (f === "saida") it.saidaDefinida = true;
   if (f === "acomp") {   // junta os campos de acompanhante daquele apto num texto só
@@ -1606,6 +1611,10 @@ $("formRes").onsubmit = async e => {
   const orig = editId ? db.reservas.find(x => x.id === editId) : null;
   r.saida_definida = !orig || !saidaIncerta(orig) || r.checkout !== orig.checkout;
   if (orig) Object.assign(r, { conferida: !!orig.conferida, conferida_em: orig.conferida_em || null, conferida_por: orig.conferida_por || "" }); // editar não tira a marca
+  // café diferente da regra do nº = escolha de vocês, vale nos próximos PDFs; sem regra, guarda quando mexeram no café
+  const regraR = regraCafe(r.reserva, r.emp), manualAntes = orig ? cafeManualOk(orig.cafe_manual) : "";
+  r.cafe_manual = regraR !== null ? (r.cafe === regraR ? "" : r.cafe ? "com" : "sem")
+    : (orig && r.cafe !== !!orig.cafe) ? (r.cafe ? "com" : "sem") : (manualAntes && (manualAntes === "com") === r.cafe ? manualAntes : "");
   if (r.checkout <= r.checkin) { toast("O check-out precisa ser depois do check-in."); return; }
   const faltam = Math.max(0, r.adultos + r.criancas - 1 - listaAcomp(r.acompanhante).length);
   if (faltam && !await perguntar({ titulo: "Falta nome de acompanhante", icone: "alerta", ok: "Salvar assim mesmo", cancelar: "Preencher nomes",

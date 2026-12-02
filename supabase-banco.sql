@@ -145,3 +145,12 @@ create policy "equipe acessa historico" on public.historico for all to authentic
 revoke all on public.historico from anon;
 revoke delete, truncate, references, trigger on public.historico from authenticated;
 grant select, insert, update on public.historico to authenticated;
+
+-- =====================================================================
+--  (atualização 02/12/2026) CAFÉ MARCADO À MÃO
+--  "com" / "sem" = a recepção mudou o café daquela estadia; vale nos dias
+--  seguintes mesmo quando o PDF ou a regra do nº da reserva dizem outra coisa.
+-- =====================================================================
+alter table public.reservas add column if not exists cafe_manual text not null default '';
+alter table public.reservas drop constraint if exists reservas_cafe_manual;
+alter table public.reservas add constraint reservas_cafe_manual check (cafe_manual in ('', 'com', 'sem'));
