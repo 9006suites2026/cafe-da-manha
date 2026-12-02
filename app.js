@@ -857,14 +857,67 @@ function agruparPorApto(pessoas) {
 }
 
 let imp = null;          // importação em conferência (PDF da pensão)
-let checkinsDia = null;  // PDF de Previsão de Check-in do dia (opcional)
+// PDFs de Previsão de Check-in do dia (opcional), um por empreendimento ("?" = não deu para saber)
+let checkinsLidos = {};
+const empDoCk = c => (c && EMP[c.emp]) ? c.emp : "?";
+// a previsão que vale para a pensão em conferência: a do mesmo empreendimento (ou, se só houver outra, ela — para avisar)
+function checkinsDaPensao() {
+  if (!imp) return null;
+  const emp = imp.empDetectado || $("pdfEmp").value, todos = Object.values(checkinsLidos);
+  return checkinsLidos[emp] || checkinsLidos["?"] || todos[todos.length - 1] || null;
+}
 // Recebe um ou mais PDFs e descobre sozinho qual é qual (pensão ou previsão de check-in)
 async function processarPdfs(files) {
   const lista = [...(files || [])].filter(Boolean);
   // a previsão de check-in primeiro, para já filtrar a pensão quando ela chegar
   const ehCheckinNome = f => /CHECK.?IN|PREVIS/i.test(f.name);
   lista.sort((a, b) => ehCheckinNome(b) - ehCheckinNome(a));
-  for (const f of lista) await processarPdf(f);
+  const cks = [], semTexto = [];
+  let pensao = false;
+  for (const f of lista) {
+    const r = await processarPdf(f);
+    if (r && r.tipo === "checkin") cks.push(r.c);
+    if (r && r.tipo === "pensao") pensao = true;
+    if (r && r.tipo === "semTexto") semTexto.push(r.html);
+  }
+  // PDF que não deu para ler (ex.: a previsão) não pode sumir debaixo da conferência da pensão
+  if (pensao && semTexto.length && imp) $("pdfRevisao").insertAdjacentHTML("afterbegin", semTexto.join(""));
+  // só a previsão (sem pensão junto) e nenhuma pensão daquele empreendimento em conferência:
+  // tira do café o que JÁ ESTÁ SALVO (ex.: a pensão foi salva antes e a previsão veio depois)
+  for (const c of cks) {
+    const emp = c.emp || $("pdfEmp").value;
+    if (imp && (imp.empDetectado || $("pdfEmp").value) === emp) continue;   // a conferência já cuida
+    if (pensao && !imp) continue;                                           // a pensão junto não deu para ler
+    await tirarCheckinsSalvos(c, emp);
+  }
+}
+// Quem ainda chega no dia da previsão (entrada às 14h) não toma café nesse dia: o café começa amanhã.
+// Corrige as estadias já salvas: a entrada passa a ser o dia da previsão.
+async function tirarCheckinsSalvos(c, emp) {
+  const dia = c.data;
+  if (!dia || !EMP[emp]) return;
+  const chegam = new Map(c.checkins.filter(x => !x.jaEntrou).map(x => [String(x.reserva).trim(), x]));
+  const afetadas = db.reservas.filter(r => r.emp === emp && hospedado(r, dia) && r.checkin >= addDays(dia, -1) && chegam.has(String(r.reserva || "").trim()))
+    .sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
+  if (!afetadas.length) return;
+  const pessoas = afetadas.reduce((s, r) => s + (r.cafe ? num(r.adultos) + num(r.criancas) : 0), 0);
+  const passou = dia < hoje() && histDe(dia);
+  const ok = await perguntar({
+    titulo: `Tirar do café de ${br(dia)} quem ainda chega?`, icone: "alerta", ok: "Tirar do café", cancelar: "Deixar como está",
+    texto: `A previsão de check-in do ${EMP[emp]} mostra que ${afetadas.length > 1 ? "estes aptos chegam" : "este apto chega"} em ${br(dia)} à tarde, `
+      + `mas ${afetadas.length > 1 ? "estão" : "está"} na relação do café de ${br(dia)} (${pl(pessoas, "pessoa")} com café). O café ${afetadas.length > 1 ? "deles" : "dele"} passa a contar só a partir de ${br(addDays(dia, 1))}.\n`
+      + afetadas.map(r => `• Apto ${r.apto} · Res. ${r.reserva} · ${r.hospede || "—"}`).join("\n")
+      + (passou ? `\nO dia ${br(dia)} já passou e está no histórico: a relação salva desse dia não muda.` : "")
+  });
+  if (!ok) return;
+  const novas = afetadas.map(r => {
+    const co = r.checkout > dia ? r.checkout : addDays(dia, 1);
+    return { ...r, checkin: dia, checkout: co, saida_definida: r.checkout > dia ? !saidaIncerta(r) : false };
+  });
+  const ids = new Set(novas.map(r => r.id));
+  db.reservas = db.reservas.filter(r => !ids.has(r.id)).concat(novas);
+  renderTudo();
+  if (await Store.inserirReservas(novas)) toast(`${pl(novas.length, "apto")} fora do café de ${br(dia)} — o café começa em ${br(addDays(dia, 1))}.`, 4500);
 }
 // PDF sem texto: a impressora "Microsoft Print to PDF" transforma as letras em desenho,
 // e PDF escaneado é só imagem. Nos dois casos não há o que ler — explica como salvar do jeito certo.
@@ -894,14 +947,21 @@ async function processarPdf(file) {
     if (txt1.includes("PREVISAODECHECK-IN") || txt1.includes("PREVISAODECHECKIN")) {
       const c = await interpretarCheckins(doc);
       if (!c.checkins.length) { toast("Não encontrei check-ins nesse PDF de previsão.", 4000); return; }
-      checkinsDia = { arquivo: file.name, ...c };
+      const ck = { arquivo: file.name, ...c };
+      checkinsLidos[empDoCk(c)] = ck;
       renderCheckinsStatus();
       if (imp) { aplicarCheckins(true); renderRevisao(); }
-      else aviso(`<p class="hint">✓ Previsão de check-in lida: <b>${c.checkins.length} check-ins</b> de ${br(c.data || "")}. Agora envie o PDF da pensão (Controle de Pensão ou Listagem).</p>`);
-      return;
+      else aviso(`<p class="hint">✓ Previsão de check-in lida${EMP[c.emp] ? ` do <b>${esc(EMP[c.emp])}</b>` : ""}: <b>${c.checkins.length} check-ins</b> de ${br(c.data || "")}. Agora envie o PDF da pensão (Controle de Pensão ou Listagem).</p>`);
+      return { tipo: "checkin", c: ck };
     }
     const semTexto = await avisoPdfSemTexto(doc, tc1);
-    if (semTexto) { aviso(`<div class="alerta">${semTexto}</div>`); return; }
+    if (semTexto) {
+      // não apaga a conferência que já está na tela: o aviso aparece por cima
+      if (imp) { renderRevisao(); $("pdfRevisao").insertAdjacentHTML("afterbegin", `<div class="alerta"><b>${esc(file.name)}:</b> ${semTexto}</div>`); }
+      else aviso(`<div class="alerta"><b>${esc(file.name)}:</b> ${semTexto}</div>`);
+      toast(`Não deu para ler "${file.name}" — veja o aviso.`, 5000);
+      return { tipo: "semTexto", html: `<div class="alerta"><b>${esc(file.name)}:</b> ${semTexto}</div>` };
+    }
     const ehListagem = txt1.includes("LISTAGEMPARACAFE");
     const r = ehListagem ? await interpretarListagem(doc, pdfjs) : interpretarPdf(await linhasDoDoc(doc));
     if (!r.pessoas.length) {
@@ -921,6 +981,7 @@ async function processarPdf(file) {
       selecionarDiaPdf(padrao);
     } else aplicarCheckins(true);
     renderRevisao();
+    return { tipo: "pensao" };
   } catch (e) {
     console.error(e);
     aviso(`<div class="alerta">Não consegui ler o PDF: ${esc(e.message || e)}. Verifique a internet e tente de novo.</div>`);
@@ -941,7 +1002,7 @@ function selecionarDiaPdf(dia) {
 // sai da relação do café deste dia — o café deles é só amanhã. Cruzamento pelo nº da RESERVA.
 function aplicarCheckins(recalcular) {
   if (!imp) return;
-  const c = checkinsDia;
+  const c = checkinsDaPensao();
   if (c && recalcular) {
     const reservasPensao = new Set(imp.pessoasOrig.map(p => String(p.reserva).trim()));
     const mesmaData = !c.data || c.data === imp.data;
@@ -977,9 +1038,8 @@ function montarItens() {
 }
 function renderCheckinsStatus() {
   const el = $("ckStatus"); if (!el) return;
-  el.innerHTML = checkinsDia
-    ? `✓ <b>${esc(checkinsDia.arquivo)}</b> — ${checkinsDia.checkins.length} check-ins de ${br(checkinsDia.data || "")} <button class="linkbtn" id="btnTirarCk" type="button" style="color:var(--danger);padding:2px 6px">✕ remover</button>`
-    : "";
+  el.innerHTML = Object.entries(checkinsLidos).map(([k, c]) =>
+    `✓ <b>${esc(c.arquivo)}</b> — ${EMP[k] ? esc(EMP[k]) + " · " : ""}${c.checkins.length} check-ins de ${br(c.data || "")} <button class="linkbtn" data-tirar-ck-emp="${esc(k)}" type="button" style="color:var(--danger);padding:2px 6px">✕ remover</button>`).join("<br>");
 }
 // Procura a mesma estadia já cadastrada: mesmo empreendimento + nº da reserva + apto
 function acharEstadia(emp, reserva, apto) {
@@ -1153,8 +1213,8 @@ async function salvarImportacao() {
   localStorage.setItem("cafe-pdf-emp", emp);
   imp = null; renderRevisao();
   diaSel = data; renderTudo();
-  // a previsão de check-in vale só para esta importação: não "vaza" para a próxima (ex.: outro empreendimento)
-  checkinsDia = null; renderCheckinsStatus();
+  // a previsão de check-in deste empreendimento já foi usada; a do outro continua esperando a pensão dele
+  delete checkinsLidos[emp]; delete checkinsLidos["?"]; renderCheckinsStatus();
   if (await Store.aplicarImportacao(gravar_, apagar)) {
     toast(`${pl(lista.length, "apto")} salvo(s) para o café de ${br(data)}${encerradas.length + apagar.length ? ` · ${encerradas.length + apagar.length} estadia(s) encerrada(s)` : ""}.`, 4000);
     document.querySelector('nav button[data-tab="relacao"]').click();
@@ -1330,9 +1390,9 @@ for (const [zona, input] of [["pdfDrop", "pdfFile"], ["ckDrop", "ckFile"]]) {
   $(zona).addEventListener("drop", e => { e.stopPropagation(); irParaImportacao(); processarPdfs(e.dataTransfer.files); });
 }
 $("ckStatus").addEventListener("click", e => {
-  if (e.target.id !== "btnTirarCk") return;
-  checkinsDia = null; renderCheckinsStatus();
-  if (imp) { aplicarCheckins(false); renderRevisao(); }
+  const b = e.target.closest("[data-tirar-ck-emp]"); if (!b) return;
+  delete checkinsLidos[b.dataset.tirarCkEmp]; renderCheckinsStatus();
+  if (imp) { aplicarCheckins(true); renderRevisao(); }
 });
 function irParaImportacao() {
   document.querySelector('nav button[data-tab="reservas"]').click();
@@ -1384,7 +1444,7 @@ $("pdfRevisao").addEventListener("click", e => {
   if (e.target.id === "btnCkForcar" && imp.checkins) { imp.checkins.ativo = true; montarItens(); renderRevisao(); }
   if (e.target.id === "btnImpConfTodos") { imp.itens.forEach(i => { i.conferida = true; i.mudou = false; }); renderRevisao(); }
   if (e.target.id === "btnImpSalvar") salvarImportacao();
-  if (e.target.id === "btnImpCancelar") { imp = null; checkinsDia = null; renderCheckinsStatus(); renderRevisao(); }
+  if (e.target.id === "btnImpCancelar") { imp = null; checkinsLidos = {}; renderCheckinsStatus(); renderRevisao(); }
 });
 
 // =====================================================================
