@@ -857,6 +857,14 @@ function agruparPorApto(pessoas) {
 }
 
 let imp = null;          // importação em conferência (PDF da pensão)
+// Check-in x pensão: cruza pelo nº da reserva E pelo apto — numa reserva de grupo, cada apto
+// é um caso (uns já entraram de madrugada, outros chegam às 14h). Sem apto no PDF, vale a reserva toda.
+const chaveCk = (res, apto) => String(res ?? "").trim() + "|" + String(apto ?? "").trim();
+function tiraDoCk(lista) {
+  const aptos = new Set(lista.filter(x => x.uh).map(x => chaveCk(x.reserva, x.uh)));
+  const inteiras = new Set(lista.filter(x => !x.uh).map(x => String(x.reserva).trim()));
+  return (res, apto) => aptos.has(chaveCk(res, apto)) || inteiras.has(String(res ?? "").trim());
+}
 // PDFs de Previsão de Check-in do dia (opcional), um por empreendimento ("?" = não deu para saber)
 let checkinsLidos = {};
 const empDoCk = c => (c && EMP[c.emp]) ? c.emp : "?";
@@ -896,8 +904,8 @@ async function processarPdfs(files) {
 async function tirarCheckinsSalvos(c, emp) {
   const dia = c.data;
   if (!dia || !EMP[emp]) return;
-  const chegam = new Map(c.checkins.filter(x => !x.jaEntrou).map(x => [String(x.reserva).trim(), x]));
-  const afetadas = db.reservas.filter(r => r.emp === emp && hospedado(r, dia) && r.checkin >= addDays(dia, -1) && chegam.has(String(r.reserva || "").trim()))
+  const chega = tiraDoCk(c.checkins.filter(x => !x.jaEntrou));
+  const afetadas = db.reservas.filter(r => r.emp === emp && hospedado(r, dia) && r.checkin >= addDays(dia, -1) && chega(r.reserva, r.apto))
     .sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
   if (!afetadas.length) return;
   const pessoas = afetadas.reduce((s, r) => s + (r.cafe ? num(r.adultos) + num(r.criancas) : 0), 0);
@@ -1004,12 +1012,12 @@ function aplicarCheckins(recalcular) {
   if (!imp) return;
   const c = checkinsDaPensao();
   if (c && recalcular) {
-    const reservasPensao = new Set(imp.pessoasOrig.map(p => String(p.reserva).trim()));
+    const reservasPensao = new Set(imp.pessoasOrig.flatMap(p => [String(p.reserva).trim(), chaveCk(p.reserva, p.apto)]));
     const mesmaData = !c.data || c.data === imp.data;
     // o Controle de Pensão não traz o nome do empreendimento: vale o que está escolhido no seletor
     const empPensao = imp.empDetectado || $("pdfEmp").value;
     const mesmoEmp = !c.emp || c.emp === empPensao;
-    const lista = c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(String(x.reserva).trim()), retirar: !x.jaEntrou }));
+    const lista = c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(x.uh ? chaveCk(x.reserva, x.uh) : String(x.reserva).trim()), retirar: !x.jaEntrou }));
     imp.checkins = {
       arquivo: c.arquivo, data: c.data, total: c.total, emp: c.emp, empPensao, mesmaData, mesmoEmp,
       nenhumNaPensao: !lista.some(x => x.naPensao), ativo: mesmaData && mesmoEmp, lista
@@ -1022,9 +1030,9 @@ function aplicarCheckins(recalcular) {
 // aptos que já estavam na tela mantêm o que foi editado
 function montarItens() {
   const ck = imp.checkins;
-  const tirar = new Set(ck && ck.ativo ? ck.lista.filter(x => x.retirar).map(x => String(x.reserva).trim()) : []);
+  const tira = tiraDoCk(ck && ck.ativo ? ck.lista.filter(x => x.retirar) : []);
   const empAtual = imp.empDetectado || $("pdfEmp").value;
-  const pessoas = imp.pessoasOrig.filter(p => !tirar.has(String(p.reserva).trim())).map(p => regraDoEmp(p, empAtual));
+  const pessoas = imp.pessoasOrig.filter(p => !tira(p.reserva, p.apto)).map(p => regraDoEmp(p, empAtual));
   // conferência com o total do PDF: conta só quem o PDF marca com café (os da regra 20208 ficam à parte)
   // conferência com o total do PDF: conta o que o PDF marca com café; o efeito da regra 20208 aparece à parte
   imp.simLidos = pessoas.filter(p => p.cafePdf ?? p.cafe).length;
@@ -1109,24 +1117,30 @@ function renderRevisao() {
   const ck = imp.checkins;
   let ckHtml;
   if (ck) {
-    const tirados = ck.lista.filter(x => x.retirar), entraram = ck.lista.filter(x => x.jaEntrou);
-    const linha = (x, n) => {
-      const sai = ck.ativo && x.retirar;
-      return `<label class="chk ck-linha ${sai ? "ck-sai" : "ck-fica"}"><input type="checkbox" data-ck="${n}"${x.retirar ? " checked" : ""}${ck.ativo ? "" : " disabled"}>
-      <span>${sai ? '<span class="tag ck-tag-sai">✕ sai do café de hoje</span>' : '<span class="tag ck-tag-fica">✓ conta no café</span>'}
-        Apto <b>${esc(x.uh || "?")}</b> · Res. ${esc(x.reserva)} · ${esc(x.nome || "—")} · entrada ${esc(x.hora || "?")}${x.jaEntrou ? ` <span class="tag ok-tag">já entrou${x.hosp ? " · hosp. " + esc(x.hosp) : ""}</span>` : ""}${x.naPensao ? "" : " <small>(não está na pensão)</small>"}</span></label>`;
-    };
-    const entraramMarcados = ck.ativo ? entraram.filter(x => x.retirar) : [];
+    const comIdx = ck.lista.map((x, n) => ({ x, n }));
+    const saem = comIdx.filter(o => o.x.retirar), ficam = comIdx.filter(o => !o.x.retirar);
+    const dia = br(ck.data || imp.data);
+    const linha = ({ x, n }) => `<div class="ck-item">
+        <div class="ck-quem"><b>Apto ${esc(x.uh || "?")}</b> · ${esc(x.nome || "—")}
+          <small>Res. ${esc(x.reserva)} · entrada ${esc(x.hora || "?")}${x.jaEntrou ? ` · <span class="tag ok-tag">já entrou${x.hosp ? " · hosp. " + esc(x.hosp) : ""}</span>` : ""}${x.naPensao ? "" : " · não está na pensão"}</small>
+          ${x.retirar && x.jaEntrou ? `<small class="ck-aviso">Já entrou no hotel — deveria tomar café hoje?</small>` : ""}</div>
+        <button type="button" class="btn small ${x.retirar ? "sec" : "sec ck-btn-tira"}" data-ck-mover="${n}"${ck.ativo ? "" : " disabled"}>${x.retirar ? "Colocar no café" : "Tirar do café"}</button>
+      </div>`;
+    const grupo = (cls, titulo, sub, itens, vazio) => `<div class="ck-grupo ${cls}">
+        <div class="ck-gtit">${titulo} <span class="ck-n">${itens.length}</span><small>${sub}</small></div>
+        ${itens.length ? itens.map(linha).join("") : `<p class="ck-vazio">${vazio}</p>`}</div>`;
     ckHtml = `<div class="ck-box">
       <b>📥 Check-ins do dia</b> — ${esc(ck.arquivo)} · ${pl(ck.lista.length, "check-in")} de ${br(ck.data || "")}${ck.total !== null && ck.total !== ck.lista.length ? ` <span class="tag mudou">o PDF diz ${ck.total}</span>` : ""}
       ${!ck.mesmaData ? `<div class="alerta">A previsão é de <b>${br(ck.data)}</b>, mas a pensão é do café de <b>${br(imp.data)}</b>. Confira se são os PDFs certos. <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
       ${!ck.mesmoEmp ? `<div class="alerta">Esta previsão de check-in é do <b>${esc(EMP[ck.emp] || ck.emp)}</b>, mas a pensão é do <b>${esc(EMP[ck.empPensao] || ck.empPensao)}</b>. <b>Nada foi retirado.</b> Envie a previsão do ${esc(EMP[ck.empPensao] || ck.empPensao)} ou clique em "✕ remover" lá em cima.</div>` : ""}
       ${ck.mesmoEmp && ck.mesmaData && ck.nenhumNaPensao ? `<div class="alerta">Nenhuma reserva desta previsão aparece nesta pensão — confira se os dois PDFs são do mesmo empreendimento e do mesmo dia.</div>` : ""}
-      <p class="hint" style="margin:4px 0 6px">☑ <b>marcado = sai do café de hoje</b> (ainda vai chegar às 14h; o café é só amanhã) · ☐ <b>desmarcado = conta no café de hoje</b>.
-        ${ck.ativo ? `<b>${pl(tirados.length, "reserva")} saindo</b> (${pl(imp.retirados, "hóspede")}).` : "<b>Nada foi retirado ainda.</b>"}
-        ${entraram.length ? `Quem <b>já entrou</b> de madrugada (tem nº de hospedagem) deve ficar <b>desmarcado</b>.` : ""}</p>
-      ${entraramMarcados.length ? `<div class="alerta">Atenção: ${entraramMarcados.map(x => `apto <b>${esc(x.uh)}</b>`).join(", ")} já ${entraramMarcados.length > 1 ? "entraram" : "entrou"} no hotel, mas ${entraramMarcados.length > 1 ? "estão marcados" : "está marcado"} para sair do café. Desmarque para ${entraramMarcados.length > 1 ? "contarem" : "contar"} no café de hoje.</div>` : ""}
-      <div class="ck-lista">${ck.lista.map(linha).join("")}</div>
+      <p class="hint" style="margin:4px 0 8px">O sistema já separou sozinho: quem <b>chega à tarde</b> fica fora do café de ${dia} (o café dele começa no dia seguinte);
+        quem <b>já entrou</b> no hotel toma café normalmente. Só mexa se algum estiver no lado errado.
+        ${ck.ativo ? `<b>${pl(imp.retirados, "hóspede")} fora da relação.</b>` : "<b>Nada foi retirado ainda.</b>"}</p>
+      <div class="ck-colunas">
+        ${grupo("sai", `✕ FORA do café de ${dia}`, "chegam à tarde — não aparecem na relação de hoje", saem, "Ninguém.")}
+        ${grupo("fica", `✓ TOMAM café em ${dia}`, "já estão no hotel — continuam na relação", ficam, "Ninguém.")}
+      </div>
     </div>`;
   } else ckHtml = `<p class="hint">💡 Envie também o <b>PDF de Previsão de Check-in do dia</b> (quadro azul acima) para tirar da relação quem ainda vai chegar às 14h.</p>`;
   const multiHtml = imp.multiDias ? `<div class="alerta" style="margin:10px 0 0">
@@ -1432,7 +1446,6 @@ $("pdfRevisao").addEventListener("change", e => {
   const el = e.target; if (!imp) return;
   if (el.id === "impData") { if (el.value) { imp.data = el.value; aplicarCheckins(true); prepararImportacao(); renderRevisao(); } return; }
   if (el.id === "impDia") { selecionarDiaPdf(el.value); renderRevisao(); return; }
-  if (el.dataset.ck !== undefined && imp.checkins) { imp.checkins.lista[+el.dataset.ck].retirar = el.checked; montarItens(); renderRevisao(); return; }
   if (el.dataset.aus !== undefined) { imp.ausentes[+el.dataset.aus].encerrar = el.checked; return; }
   if (["cafe", "adultos", "criancas", "saida", "conferida", "reserva"].includes(el.dataset.f)) renderRevisao(); // atualiza totais, cores e avisos
 });
@@ -1442,6 +1455,12 @@ $("pdfRevisao").addEventListener("click", e => {
   if (!imp) return;
   if (e.target.dataset.rm !== undefined) { imp.itens.splice(+e.target.dataset.rm, 1); renderRevisao(); }
   if (e.target.id === "btnCkForcar" && imp.checkins) { imp.checkins.ativo = true; montarItens(); renderRevisao(); }
+  const mover = e.target.closest("[data-ck-mover]");
+  if (mover && imp.checkins && imp.checkins.ativo) {
+    const x = imp.checkins.lista[+mover.dataset.ckMover]; if (!x) return;
+    x.retirar = !x.retirar; montarItens(); renderRevisao();
+    toast(`Apto ${x.uh || "?"} ${x.retirar ? "fora do" : "de volta ao"} café de ${br(imp.checkins.data || imp.data)}.`, 2500);
+  }
   if (e.target.id === "btnImpConfTodos") { imp.itens.forEach(i => { i.conferida = true; i.mudou = false; }); renderRevisao(); }
   if (e.target.id === "btnImpSalvar") salvarImportacao();
   if (e.target.id === "btnImpCancelar") { imp = null; checkinsLidos = {}; renderCheckinsStatus(); renderRevisao(); }
