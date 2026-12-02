@@ -864,6 +864,21 @@ async function processarPdfs(files) {
   lista.sort((a, b) => ehCheckinNome(b) - ehCheckinNome(a));
   for (const f of lista) await processarPdf(f);
 }
+// PDF sem texto: a impressora "Microsoft Print to PDF" transforma as letras em desenho,
+// e PDF escaneado é só imagem. Nos dois casos não há o que ler — explica como salvar do jeito certo.
+async function avisoPdfSemTexto(doc, tc1) {
+  if (tc1.items.some(i => String(i.str || "").trim())) return null;
+  for (let p = 2; p <= Math.min(doc.numPages, 3); p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    if (tc.items.some(i => String(i.str || "").trim())) return null;
+  }
+  const meta = await doc.getMetadata().catch(() => null);
+  const prod = String((meta && meta.info && (meta.info.Producer || meta.info.Creator)) || "");
+  const como = `<b>Como resolver:</b> no sistema do hotel, na hora de imprimir o relatório, em <b>Destino</b> escolha <b>"Salvar como PDF"</b> (do Chrome/Edge) e salve de novo.`;
+  return /microsoft.*print to pdf/i.test(prod)
+    ? `<b>Este PDF não dá para ler:</b> ele foi salvo pela impressora <b>"Microsoft Print to PDF"</b>, que transforma as letras em desenho.<br>${como}`
+    : `<b>Este PDF não tem texto</b> (parece imagem ou escaneado), então não dá para ler os hóspedes.<br>${como}`;
+}
 async function processarPdf(file) {
   if (!file) return;
   if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { toast("Escolha um arquivo PDF."); return; }
@@ -883,6 +898,8 @@ async function processarPdf(file) {
       else aviso(`<p class="hint">✓ Previsão de check-in lida: <b>${c.checkins.length} check-ins</b> de ${br(c.data || "")}. Agora envie o PDF da pensão (Controle de Pensão ou Listagem).</p>`);
       return;
     }
+    const semTexto = await avisoPdfSemTexto(doc, tc1);
+    if (semTexto) { aviso(`<div class="alerta">${semTexto}</div>`); return; }
     const ehListagem = txt1.includes("LISTAGEMPARACAFE");
     const r = ehListagem ? await interpretarListagem(doc, pdfjs) : interpretarPdf(await linhasDoDoc(doc));
     if (!r.pessoas.length) {
@@ -1378,6 +1395,8 @@ async function processarConsumo(files, soCheckin = false) {
       const { pdfjs, doc } = await abrirPdf(file);
       const tc1 = await (await doc.getPage(1)).getTextContent();
       const txt1 = semAcento(tc1.items.map(i => i.str).join("")).replace(/\s/g, "");
+      const semTexto = await avisoPdfSemTexto(doc, tc1);
+      if (semTexto) { $("conResultado").innerHTML = `<div class="alerta">${semTexto}</div>`; continue; }
       if (soCheckin && !txt1.includes("PREVISAODECHECK")) {
         toast(`"${file.name}" não é a Previsão de Check-in. O Controle de Pensão vai no campo 1.`, 6000);
         continue;
