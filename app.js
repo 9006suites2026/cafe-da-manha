@@ -687,7 +687,7 @@ async function interpretarListagem(doc, pdfjs) {
   return { pessoas, dataTitulo, diaria: null, totalPdf, emp };
 }
 // "RELATÓRIO DE PREVISÃO DE CHECK-IN/CHECK-OUT": quem entra no dia (pelo nº da RESERVA).
-// Quem já tem nº de hospedagem (ou entrou antes do meio-dia) já está no hotel; os demais chegam às 14h.
+// Todo check-in do dia entra a partir das 14h: não toma o café desse dia, só a partir do dia seguinte.
 async function interpretarCheckins(doc) {
   let emp = null, data = null, total = null, cols = null;
   const D = /^\d{2}\/\d{2}\/\d{4}$/, H = /^\d{2}:\d{2}(:\d{2})?$/;
@@ -731,7 +731,7 @@ async function interpretarCheckins(doc) {
   const ordem = (a, b) => a.p - b.p || b.y - a.y;
   marcos.sort(ordem);
   const secaoDe = l => { let s = "in"; for (const m of marcos) if (ordem(m, l) <= 0) s = m.secao; return s; };
-  const checkins = linhas.filter(l => secaoDe(l) === "in").map(l => ({ ...l, jaEntrou: !!l.hosp || (!!l.hora && l.hora < "12:00") }));
+  const checkins = linhas.filter(l => secaoDe(l) === "in");
   return { emp, data, total, checkins };
 }
 // "CONTROLE DE PENSÃO" (relatório antigo): devolve as linhas (itens de texto agrupados pela altura)
@@ -858,7 +858,7 @@ function agruparPorApto(pessoas) {
 
 let imp = null;          // importação em conferência (PDF da pensão)
 // Check-in x pensão: cruza pelo nº da reserva E pelo apto — numa reserva de grupo, cada apto
-// é um caso (uns já entraram de madrugada, outros chegam às 14h). Sem apto no PDF, vale a reserva toda.
+// é um caso (tirar um apto à mão não mexe nos outros). Sem apto no PDF, vale a reserva toda.
 const chaveCk = (res, apto) => String(res ?? "").trim() + "|" + String(apto ?? "").trim();
 function tiraDoCk(lista) {
   const aptos = new Set(lista.filter(x => x.uh).map(x => chaveCk(x.reserva, x.uh)));
@@ -904,7 +904,7 @@ async function processarPdfs(files) {
 async function tirarCheckinsSalvos(c, emp) {
   const dia = c.data;
   if (!dia || !EMP[emp]) return;
-  const chega = tiraDoCk(c.checkins.filter(x => !x.jaEntrou));
+  const chega = tiraDoCk(c.checkins);
   const afetadas = db.reservas.filter(r => r.emp === emp && hospedado(r, dia) && r.checkin >= addDays(dia, -1) && chega(r.reserva, r.apto))
     .sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
   if (!afetadas.length) return;
@@ -1017,7 +1017,7 @@ function aplicarCheckins(recalcular) {
     // o Controle de Pensão não traz o nome do empreendimento: vale o que está escolhido no seletor
     const empPensao = imp.empDetectado || $("pdfEmp").value;
     const mesmoEmp = !c.emp || c.emp === empPensao;
-    const lista = c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(x.uh ? chaveCk(x.reserva, x.uh) : String(x.reserva).trim()), retirar: !x.jaEntrou }));
+    const lista = c.checkins.map(x => ({ ...x, naPensao: reservasPensao.has(x.uh ? chaveCk(x.reserva, x.uh) : String(x.reserva).trim()), retirar: true }));
     imp.checkins = {
       arquivo: c.arquivo, data: c.data, total: c.total, emp: c.emp, empPensao, mesmaData, mesmoEmp,
       nenhumNaPensao: !lista.some(x => x.naPensao), ativo: mesmaData && mesmoEmp, lista
@@ -1122,8 +1122,7 @@ function renderRevisao() {
     const dia = br(ck.data || imp.data);
     const linha = ({ x, n }) => `<div class="ck-item">
         <div class="ck-quem"><b>Apto ${esc(x.uh || "?")}</b> · ${esc(x.nome || "—")}
-          <small>Res. ${esc(x.reserva)} · entrada ${esc(x.hora || "?")}${x.jaEntrou ? ` · <span class="tag ok-tag">já entrou${x.hosp ? " · hosp. " + esc(x.hosp) : ""}</span>` : ""}${x.naPensao ? "" : " · não está na pensão"}</small>
-          ${x.retirar && x.jaEntrou ? `<small class="ck-aviso">Já entrou no hotel — deveria tomar café hoje?</small>` : ""}</div>
+          <small>Res. ${esc(x.reserva)} · entrada ${esc(x.hora || "14:00")}${x.naPensao ? "" : " · não está na pensão"}</small></div>
         <button type="button" class="btn small ${x.retirar ? "sec" : "sec ck-btn-tira"}" data-ck-mover="${n}"${ck.ativo ? "" : " disabled"}>${x.retirar ? "Colocar no café" : "Tirar do café"}</button>
       </div>`;
     const grupo = (cls, titulo, sub, itens, vazio) => `<div class="ck-grupo ${cls}">
@@ -1134,12 +1133,11 @@ function renderRevisao() {
       ${!ck.mesmaData ? `<div class="alerta">A previsão é de <b>${br(ck.data)}</b>, mas a pensão é do café de <b>${br(imp.data)}</b>. Confira se são os PDFs certos. <button class="btn-conf" id="btnCkForcar" type="button">Usar mesmo assim</button></div>` : ""}
       ${!ck.mesmoEmp ? `<div class="alerta">Esta previsão de check-in é do <b>${esc(EMP[ck.emp] || ck.emp)}</b>, mas a pensão é do <b>${esc(EMP[ck.empPensao] || ck.empPensao)}</b>. <b>Nada foi retirado.</b> Envie a previsão do ${esc(EMP[ck.empPensao] || ck.empPensao)} ou clique em "✕ remover" lá em cima.</div>` : ""}
       ${ck.mesmoEmp && ck.mesmaData && ck.nenhumNaPensao ? `<div class="alerta">Nenhuma reserva desta previsão aparece nesta pensão — confira se os dois PDFs são do mesmo empreendimento e do mesmo dia.</div>` : ""}
-      <p class="hint" style="margin:4px 0 8px">O sistema já separou sozinho: quem <b>chega à tarde</b> fica fora do café de ${dia} (o café dele começa no dia seguinte);
-        quem <b>já entrou</b> no hotel toma café normalmente. Só mexa se algum estiver no lado errado.
+      <p class="hint" style="margin:4px 0 8px">Check-in do dia entra a partir das <b>14h</b>: <b>todos desta lista saem do café de ${dia}</b> e tomam café só a partir do dia seguinte.
         ${ck.ativo ? `<b>${pl(imp.retirados, "hóspede")} fora da relação.</b>` : "<b>Nada foi retirado ainda.</b>"}</p>
-      <div class="ck-colunas">
-        ${grupo("sai", `✕ FORA do café de ${dia}`, "chegam à tarde — não aparecem na relação de hoje", saem, "Ninguém.")}
-        ${grupo("fica", `✓ TOMAM café em ${dia}`, "já estão no hotel — continuam na relação", ficam, "Ninguém.")}
+      <div class="ck-colunas${ficam.length ? "" : " um"}">
+        ${grupo("sai", `✕ FORA do café de ${dia}`, "check-in do dia — o café começa amanhã", saem, "Ninguém.")}
+        ${ficam.length ? grupo("fica", `✓ Colocados de volta no café de ${dia}`, "exceção feita à mão", ficam, "") : ""}
       </div>
     </div>`;
   } else ckHtml = `<p class="hint">💡 Envie também o <b>PDF de Previsão de Check-in do dia</b> (quadro azul acima) para tirar da relação quem ainda vai chegar às 14h.</p>`;
@@ -1510,8 +1508,9 @@ function calcularConsumo(emp) {
   const r = z.pensao.r, ck = z.ck ? z.ck.c : null;
   const linhas = r.dias.map(dia => {
     const pes = r.pessoas.filter(p => p.dia === dia).map(p => regraDoEmp(p, emp));
-    const chegou = new Set(ck ? ck.checkins.filter(x => x.entrada === dia && !(x.hora && x.hora < "12:00")).map(x => String(x.reserva).trim()) : []);
-    const fica = pes.filter(p => !chegou.has(String(p.reserva).trim()));
+    // todo check-in do dia entra a partir das 14h: não toma o café desse dia
+    const chegou = tiraDoCk(ck ? ck.checkins.filter(x => x.entrada === dia) : []);
+    const fica = pes.filter(p => !chegou(p.reserva, p.apto));
     const com = fica.filter(p => p.cafe);
     // a relação do dia: os aptos hospedados naquele dia, com Café SIM/NÃO e o motivo.
     // Quem chegou à tarde (check-in do dia) NÃO aparece: ainda não estava no hotel na hora do café.
@@ -1524,7 +1523,7 @@ function calcularConsumo(emp) {
     return {
       dia, pdfSim: pes.filter(p => p.cafePdf).length, rodape: r.totalPorDia[dia] ?? null,
       comRegra: pes.filter(p => p.cafeRegra === "com").length, semRegra: pes.filter(p => p.cafeRegra === "sem").length,
-      checkins: pes.filter(p => p.cafe && chegou.has(String(p.reserva).trim())).length,
+      checkins: pes.filter(p => p.cafe && chegou(p.reserva, p.apto)).length,
       pessoas: com.length, aptos: comCafe.length, aptosSem: relacao.length - comCafe.length, relacao,
       adultos: comCafe.reduce((s, i) => s + i.adultos, 0), criancas: comCafe.reduce((s, i) => s + i.criancas, 0)
     };
@@ -1614,9 +1613,8 @@ function renderCkConsumo() {
   $("conCkStatus").innerHTML = emps.map(e => {
     const z = consumo[e], cks = z.ck.c.checkins, dias = z.pensao ? z.pensao.r.dias : null;
     const porDia = {};
-    for (const x of cks) (porDia[x.entrada] ||= { tarde: 0, manha: 0 })[x.hora && x.hora < "12:00" ? "manha" : "tarde"]++;
-    const linhas = Object.keys(porDia).sort().map(d => `<li><b>${br(d)}</b>: ${porDia[d].tarde} chegada(s) à tarde — ficam SEM café nesse dia`
-      + (porDia[d].manha ? ` · ${porDia[d].manha} chegada(s) antes das 12h continuam contando` : "")
+    for (const x of cks) porDia[x.entrada] = (porDia[x.entrada] || 0) + 1;
+    const linhas = Object.keys(porDia).sort().map(d => `<li><b>${br(d)}</b>: ${porDia[d]} check-in(s) — ficam SEM café nesse dia (entrada a partir das 14h)`
       + (dias && !dias.includes(d) ? ` <span class="tag mudou">fora do período do PDF</span>` : "") + `</li>`).join("");
     return `<div class="ck-box"><b>✓ Previsão de check-in — ${esc(EMP[e])}</b> <small>(${esc(z.ck.arquivo)})</small>
       <button class="btn sec" type="button" data-tirar-ck="${esc(e)}" style="float:right;padding:2px 10px">✕ Tirar</button>
