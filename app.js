@@ -28,7 +28,7 @@ const DIAS_HISTORICO = 60; // no modo online, carrega reservas com check-out nos
 
 // ---------- dados ----------
 // historico: { "aaaa-mm-dd": { dados, salvo_em, salvo_por } } — a relação de cada dia como ficou salva
-function novoDB() { return { reservas: [], avulsos: {}, historico: {}, itens: DEFAULT_ITENS.map(x => ({ ...x })), margem: 10 }; }
+function novoDB() { return { reservas: [], avulsos: {}, historico: {}, marcas: {}, itens: DEFAULT_ITENS.map(x => ({ ...x })), margem: 10 }; }
 function lerLocal() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
@@ -120,6 +120,30 @@ function setStatus(tipo, txt) { const s = $("status"); s.className = "status " +
 const okOuErro = r => { if (r && r.error) throw r.error; return r && r.data; };
 // café escolhido à mão pela recepção ("com" / "sem"): vale nos dias seguintes da mesma estadia
 const cafeManualOk = v => v === "com" || v === "sem" ? v : "";
+// As marcas também ficam numa tabela à parte (cafe_marcas), por empreendimento + reserva + apto:
+// assim não se perdem quando a estadia é apagada (ex.: "Excluir relação") e o PDF é importado de novo.
+const chaveMarca = (emp, res, apto) => `${emp}|${String(res ?? "").trim()}|${String(apto ?? "").trim()}`;
+const objMarcas = () => (db.marcas = db.marcas && typeof db.marcas === "object" && !Array.isArray(db.marcas) ? db.marcas : {});
+const marcaDe = (emp, res, apto) => String(res ?? "").trim() ? cafeManualOk(objMarcas()[chaveMarca(emp, res, apto)]) : "";
+// atualiza as marcas na memória e devolve só as linhas que mudaram (para gravar no banco)
+function marcasMudadas(lista) {
+  const m = objMarcas(), agora = new Date().toISOString(), linhas = [];
+  for (const r of lista || []) {
+    const reserva = String(r.reserva ?? "").trim(), apto = String(r.apto ?? "").trim();
+    if (!reserva || !apto || !EMP[r.emp]) continue;
+    const k = chaveMarca(r.emp, reserva, apto), v = cafeManualOk(r.cafe_manual);
+    if ((m[k] || "") === v) continue;   // nada mudou (tirar uma marca que nem existia também não grava)
+    m[k] = v;
+    linhas.push({ emp: r.emp, reserva: reserva.slice(0, 30), apto: apto.slice(0, 20), cafe_manual: v, atualizado_em: agora });
+  }
+  return linhas;
+}
+// gravar as marcas nunca impede de salvar a reserva (se falhar, fica só o aviso no console)
+async function gravarMarcas(linhas) {
+  if (!ONLINE || !linhas.length) return;
+  try { await upsertEmLotes("cafe_marcas", linhas, { onConflict: "emp,reserva,apto" }); }
+  catch (e) { console.error("marcas de café:", e); }
+}
 const linhaReserva = r => ({ id: r.id, emp: r.emp, apto: String(r.apto), hospede: r.hospede || "", acompanhante: r.acompanhante || "", reserva: String(r.reserva || ""), saida_definida: !saidaIncerta(r),
   conferida: !!r.conferida, conferida_em: r.conferida ? (r.conferida_em || null) : null, conferida_por: r.conferida ? String(r.conferida_por || "").slice(0, 200) : "", cafe_manual: cafeManualOk(r.cafe_manual), adultos: +r.adultos || 0, criancas: +r.criancas || 0, checkin: r.checkin, checkout: r.checkout, cafe: !!r.cafe, obs: r.obs || "" });
 const linhasExtras = avulsos => Object.entries(avulsos || {}).flatMap(([dia, emps]) => Object.entries(emps || {}).filter(([emp]) => EMP[emp]).map(([emp, v]) => ({ dia, emp, adultos: +v.a || 0, criancas: +v.c || 0 })));
@@ -140,19 +164,20 @@ async function upsertEmLotes(tabela, linhas, opts) {
 }
 
 const Store = {
-  salvarReserva: r => gravar(async () => okOuErro(await sb.from("reservas").upsert(linhaReserva(r)))),
+  salvarReserva: r => { const m = marcasMudadas([r]); return gravar(async () => { okOuErro(await sb.from("reservas").upsert(linhaReserva(r))); await gravarMarcas(m); }); },
   excluirReserva: id => gravar(async () => okOuErro(await sb.from("reservas").delete().eq("id", id))),
-  inserirReservas: lista => gravar(() => upsertEmLotes("reservas", lista.map(linhaReserva))),
+  inserirReservas: lista => { const m = marcasMudadas(lista); return gravar(async () => { await upsertEmLotes("reservas", lista.map(linhaReserva)); await gravarMarcas(m); }); },
   salvarExtra: (dia, emp) => gravar(async () => {
     const v = (db.avulsos[dia] || {})[emp] || {};
     okOuErro(await sb.from("extras").upsert({ dia, emp, adultos: +v.a || 0, criancas: +v.c || 0 }, { onConflict: "dia,emp" }));
   }),
   salvarConfig: () => gravar(async () => okOuErro(await sb.from("config").upsert({ id: 1, itens: db.itens, margem: +db.margem || 0 }))),
   // grava o resultado de uma importação de PDF: atualiza/cria estadias e apaga as encerradas sem noites
-  aplicarImportacao: (lista, apagar) => gravar(async () => {
+  aplicarImportacao: (lista, apagar) => { const m = marcasMudadas(lista); return gravar(async () => {
     await upsertEmLotes("reservas", lista.map(linhaReserva));
     if (apagar.length) okOuErro(await sb.from("reservas").delete().in("id", apagar));
-  }),
+    await gravarMarcas(m);
+  }); },
   // excluir a relação de um dia de um empreendimento (e desfazer)
   excluirRelacao: (gravarL, apagar, dia, emp) => gravar(async () => {
     if (gravarL.length) await upsertEmLotes("reservas", gravarL.map(linhaReserva));
@@ -170,6 +195,7 @@ const Store = {
   }),
   enviarTudo: d => gravar(async () => {
     await upsertEmLotes("reservas", d.reservas.map(linhaReserva));
+    await gravarMarcas(marcasMudadas(d.reservas));
     await upsertEmLotes("extras", linhasExtras(d.avulsos), { onConflict: "dia,emp" });
     if (Array.isArray(d.itens)) okOuErro(await sb.from("config").upsert({ id: 1, itens: d.itens, margem: +d.margem || 0 }));
     const hs = objHist(d.historico);
@@ -217,6 +243,12 @@ async function carregar() {
     for (const x of hs) db.historico[x.dia] = { dados: x.dados, salvo_em: x.salvo_em, salvo_por: x.salvo_por };
     histPronto = true;
   } catch (err) { console.error("histórico:", err); histPronto = false; }
+  // café marcado à mão (separado das estadias); se a tabela não existir ainda, o resto funciona igual
+  try {
+    const ms = await buscarTudo(() => sb.from("cafe_marcas").select("emp,reserva,apto,cafe_manual").gte("atualizado_em", addDays(hoje(), -180)).order("emp").order("reserva").order("apto"));
+    db.marcas = {};
+    for (const x of ms) db.marcas[chaveMarca(x.emp, x.reserva, x.apto)] = cafeManualOk(x.cafe_manual);
+  } catch (err) { console.error("marcas de café:", err); }
   renderTudo();
 }
 let recargaTimer = null;
@@ -1070,9 +1102,11 @@ function prepararImportacao(tudo = true) {
     Object.assign(i, { apto: p.apto, reserva: p.reserva, hospede: p.hospede, acompanhante: p.acompanhante, adultos: p.adultos, criancas: p.criancas, cafe: p.cafe, obs: p.obs });
     i.exId = ex ? ex.id : null; i.cafeMantido = false; i.cafeManual = "";
     // café marcado à mão em outro dia da mesma estadia (COM ou SEM) vale de novo hoje, mesmo contra o PDF e a regra
-    const manual = ex ? cafeManualOk(ex.cafe_manual)
+    const manual = (ex && cafeManualOk(ex.cafe_manual))
+      // a estadia foi apagada (ex.: "Excluir relação") ou é nova: vale a marca guardada à parte
+      || marcaDe(emp, p.reserva, p.apto)
       // estadias gravadas antes desta marca existir: COM café abaixo de 20208 só pode ter sido escolha de vocês
-      || (ex.cafe && !p.cafe && (ex.conferida || p.regra === false || p.regra === null || p.regra === undefined) ? "com" : "") : "";
+      || (ex && ex.cafe && !p.cafe && (ex.conferida || p.regra === false || p.regra === null || p.regra === undefined) ? "com" : "");
     if (manual) { i.cafeManual = manual; i.cafe = manual === "com"; i.cafeMantido = i.cafe !== p.cafe; }
     // "conferida" continua valendo no dia seguinte, a não ser que o PDF traga algo diferente
     const mudou = !!ex && (num(ex.adultos) !== num(p.adultos) || num(ex.criancas) !== num(p.criancas) || (i.cafe && !ex.cafe));

@@ -154,3 +154,29 @@ grant select, insert, update on public.historico to authenticated;
 alter table public.reservas add column if not exists cafe_manual text not null default '';
 alter table public.reservas drop constraint if exists reservas_cafe_manual;
 alter table public.reservas add constraint reservas_cafe_manual check (cafe_manual in ('', 'com', 'sem'));
+
+-- =====================================================================
+--  (atualização 02/12/2026) MARCAS DE CAFÉ GUARDADAS À PARTE
+--  A mesma marca de cima, por empreendimento + reserva + apto, numa tabela
+--  separada: não se perde quando a estadia é apagada ("Excluir relação")
+--  e vale de novo quando o PDF daquela reserva é importado outra vez.
+-- =====================================================================
+create table if not exists public.cafe_marcas (
+  emp           text not null check (emp in ('9006', 'madero')),
+  reserva       text not null,
+  apto          text not null,
+  cafe_manual   text not null default '' check (cafe_manual in ('', 'com', 'sem')),
+  atualizado_em timestamptz not null default now(),
+  primary key (emp, reserva, apto)
+);
+alter table public.cafe_marcas drop constraint if exists cafe_marcas_limites;
+alter table public.cafe_marcas add constraint cafe_marcas_limites check (
+  char_length(reserva) between 1 and 30 and char_length(apto) between 1 and 20);
+alter table public.cafe_marcas enable row level security;
+drop policy if exists "equipe acessa marcas" on public.cafe_marcas;
+create policy "equipe acessa marcas" on public.cafe_marcas for all to authenticated
+  using ((select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)) = false)
+  with check ((select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)) = false);
+revoke all on public.cafe_marcas from anon;
+revoke delete, truncate, references, trigger on public.cafe_marcas from authenticated;
+grant select, insert, update on public.cafe_marcas to authenticated;
