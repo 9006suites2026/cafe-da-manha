@@ -883,6 +883,7 @@ function agruparPorApto(pessoas) {
       acompanhante: juntarAcomp(nomesAcomp),
       semNome, regra: g.pessoas[0].regra ?? null,
       cafeRegra: cafe ? (g.pessoas.some(p => p.cafeRegra === "com") ? "com" : false) : (g.pessoas.some(p => p.cafeRegra === "sem") ? "sem" : false),
+      cafeMao: cafe ? (g.pessoas.some(p => p.cafeMao === "com") ? "com" : "") : (g.pessoas.some(p => p.cafeMao === "sem") ? "sem" : ""),
       adultos: conta.filter(p => !ehCrianca(p)).length, criancas: conta.filter(ehCrianca).length, cafe, obs
     };
   }).sort((a, b) => String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
@@ -1536,19 +1537,51 @@ async function processarConsumo(files, soCheckin = false) {
   }
   renderConsumo();
 }
-// Conta, dia a dia: o que o PDF diz  +/− a regra do 20208  − quem chegou à tarde (café só no dia seguinte)
+// Café marcado à mão pela recepção em qualquer dia (tabela de marcas, reservas salvas):
+// no consumo do período vale em TODOS os dias daquela reserva. Procura pela reserva + apto;
+// se o apto for outro (troca de quarto), vale a marca da reserva quando ela é uma só.
+function marcasDoEmp(emp) {
+  const porApto = new Map(), porRes = new Map();
+  const add = (res, apto, v) => {
+    res = String(res ?? "").trim(); v = cafeManualOk(v);
+    if (!res || !v) return;
+    const k = res + "|" + String(apto ?? "").trim();
+    if (!porApto.has(k)) porApto.set(k, v);
+    if (!porRes.has(res)) porRes.set(res, new Set());
+    porRes.get(res).add(v);
+  };
+  const m = objMarcas();
+  for (const k in m) { const [e, res, apto] = k.split("|"); if (e === emp) add(res, apto, m[k]); }
+  const doEmp = db.reservas.filter(r => r.emp === emp);
+  for (const r of doEmp) add(r.reserva, r.apto, r.cafe_manual);
+  // gravadas antes de existir a marca: COM café contra a regra do nº só pode ter sido escolha de vocês
+  for (const r of doEmp) if (r.cafe && regraCafe(r.reserva, emp) === false) add(r.reserva, r.apto, "com");
+  return (res, apto) => {
+    res = String(res ?? "").trim();
+    const v = porApto.get(res + "|" + String(apto ?? "").trim());
+    if (v) return v;
+    const s = porRes.get(res);
+    return s && s.size === 1 ? [...s][0] : "";
+  };
+}
+// Conta, dia a dia: o que o PDF diz  +/− a regra do 20208  +/− marcado à mão  − check-ins do dia (café só no dia seguinte)
 function calcularConsumo(emp) {
   const z = consumo[emp]; if (!z || !z.pensao) return null;
   const r = z.pensao.r, ck = z.ck ? z.ck.c : null;
+  const marca = marcasDoEmp(emp);
   const linhas = r.dias.map(dia => {
-    const pes = r.pessoas.filter(p => p.dia === dia).map(p => regraDoEmp(p, emp));
+    const pes = r.pessoas.filter(p => p.dia === dia).map(p => regraDoEmp(p, emp)).map(p => {
+      const v = marca(p.reserva, p.apto);
+      return v && (v === "com") !== p.cafe ? { ...p, cafe: v === "com", cafeMao: v } : p;
+    });
     // todo check-in do dia entra a partir das 14h: não toma o café desse dia
     const chegou = tiraDoCk(ck ? ck.checkins.filter(x => x.entrada === dia) : []);
     const fica = pes.filter(p => !chegou(p.reserva, p.apto));
     const com = fica.filter(p => p.cafe);
     // a relação do dia: os aptos hospedados naquele dia, com Café SIM/NÃO e o motivo.
     // Quem chegou à tarde (check-in do dia) NÃO aparece: ainda não estava no hotel na hora do café.
-    const motivo = i => i.cafe
+    const motivo = i => i.cafeMao ? `marcado à mão ${i.cafe ? "COM" : "SEM"} café (vale o período todo)`
+      : i.cafe
       ? (i.regra === true ? textoRegraCom(emp) : "PDF: SIM")
       : (i.regra === false ? `reserva abaixo de ${RESERVA_COM_CAFE}` : "PDF: NÃO");
     const limpar = i => ({ ...i, acompanhante: juntarAcomp(semTitular(i.acompanhante, i.hospede)) });
@@ -1557,6 +1590,7 @@ function calcularConsumo(emp) {
     return {
       dia, pdfSim: pes.filter(p => p.cafePdf).length, rodape: r.totalPorDia[dia] ?? null,
       comRegra: pes.filter(p => p.cafeRegra === "com").length, semRegra: pes.filter(p => p.cafeRegra === "sem").length,
+      comMao: pes.filter(p => p.cafeMao === "com").length, semMao: pes.filter(p => p.cafeMao === "sem").length,
       checkins: pes.filter(p => p.cafe && chegou(p.reserva, p.apto)).length,
       pessoas: com.length, aptos: comCafe.length, aptosSem: relacao.length - comCafe.length, relacao,
       adultos: comCafe.reduce((s, i) => s + i.adultos, 0), criancas: comCafe.reduce((s, i) => s + i.criancas, 0)
@@ -1564,7 +1598,7 @@ function calcularConsumo(emp) {
   });
   const soma = k => linhas.reduce((s, l) => s + (l[k] || 0), 0);
   return { linhas, periodo: [r.dataTitulo, r.dataFim], arquivo: z.pensao.arquivo, ck: z.ck,
-    total: { pdfSim: soma("pdfSim"), comRegra: soma("comRegra"), semRegra: soma("semRegra"), checkins: soma("checkins"), pessoas: soma("pessoas"), aptos: soma("aptos"), adultos: soma("adultos"), criancas: soma("criancas") } };
+    total: { pdfSim: soma("pdfSim"), comRegra: soma("comRegra"), semRegra: soma("semRegra"), comMao: soma("comMao"), semMao: soma("semMao"), checkins: soma("checkins"), pessoas: soma("pessoas"), aptos: soma("aptos"), adultos: soma("adultos"), criancas: soma("criancas") } };
 }
 // lista de aptos de um dia (mesmo formato da relação do café)
 function tabelaRelacaoDia(l) {
@@ -1582,6 +1616,7 @@ function tabelaRelacaoDia(l) {
 // tela: resumo simples por dia + a relação de cada dia ao clicar + a conta detalhada escondida
 function tabelaConsumo(emp, x) {
   const n = (v, s) => v ? s + v : "0";
+  const maoTxt = (c, s) => [c ? "+" + c : "", s ? "−" + s : ""].filter(Boolean).join(" ") || "0";
   return `<h3 class="con-tit">${esc(EMP[emp])} — ${br(x.periodo[0])} a ${br(x.periodo[1])}</h3>
     <p class="hint" style="margin:0 0 6px">${esc(x.arquivo)} · ${x.ck ? `previsão de check-in: ${esc(x.ck.arquivo)}` : "<b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>
     <table class="con"><thead><tr><th>Dia</th><th class="num">Aptos</th><th class="num">Adultos</th><th class="num">Crianças</th><th class="num">Pessoas com café</th></tr></thead><tbody>
@@ -1592,12 +1627,12 @@ function tabelaConsumo(emp, x) {
     <details class="con-dia"><summary>Como a conta foi feita (PDF × regras)</summary>
     <div style="overflow-x:auto"><table class="con">
       <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (${CAFE_SEMPRE[emp] ? "café sempre incluso" : "≥ " + RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
-        <th class="num">− Chegaram à tarde</th><th class="num">Aptos com café</th><th class="num">Pessoas com café</th></tr></thead>
+        <th class="num">± Marcado à mão</th><th class="num">− Check-ins do dia</th><th class="num">Aptos com café</th><th class="num">Pessoas com café</th></tr></thead>
       <tbody>${x.linhas.map(l => `<tr><td>${diaSemana(l.dia)} ${br(l.dia)}</td>
         <td class="num">${l.pdfSim}${l.rodape !== null && l.rodape !== l.pdfSim ? ` <span class="tag mudou">rodapé ${l.rodape}</span>` : ""}</td>
-        <td class="num">${n(l.comRegra, "+")}</td><td class="num">${n(l.semRegra, "−")}</td><td class="num">${n(l.checkins, "−")}</td>
+        <td class="num">${n(l.comRegra, "+")}</td><td class="num">${n(l.semRegra, "−")}</td><td class="num">${maoTxt(l.comMao, l.semMao)}</td><td class="num">${n(l.checkins, "−")}</td>
         <td class="num">${l.aptos}</td><td class="num"><b>${l.pessoas}</b></td></tr>`).join("")}
-        <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.pdfSim}</td><td class="num">${n(x.total.comRegra, "+")}</td><td class="num">${n(x.total.semRegra, "−")}</td>
+        <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.pdfSim}</td><td class="num">${n(x.total.comRegra, "+")}</td><td class="num">${n(x.total.semRegra, "−")}</td><td class="num">${maoTxt(x.total.comMao, x.total.semMao)}</td>
           <td class="num">${n(x.total.checkins, "−")}</td><td class="num">${x.total.aptos}</td><td class="num"><b>${x.total.pessoas}</b></td></tr>
       </tbody></table></div></details>`;
 }
@@ -1624,7 +1659,7 @@ function htmlImpressaoConsumo() {
     ${emps.map(e => `<p class="r-obs">${esc(EMP[e])}: ${esc(calc[e].arquivo)}${calc[e].ck ? ` · previsão de check-in: ${esc(calc[e].ck.arquivo)}` : " · <b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>`).join("")}
     <div class="r-assin"><div>Recepção (nome / assinatura)</div><div>Restaurante (nome / assinatura)</div></div>
     <div class="r-rodape">Gerado em ${new Date().toLocaleString("pt-BR")}${usuarioEmail ? " por " + esc(usuarioEmail) : ""}.
-      Regras: 9006 Suites — reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; Reserva Madero — café sempre incluso; quem chegou à tarde só toma café no dia seguinte.</div></section>`;
+      Regras: 9006 Suites — reserva a partir de ${RESERVA_COM_CAFE} = COM café, abaixo = SEM; Reserva Madero — café sempre incluso; café marcado à mão pela recepção vale em todos os dias da reserva; check-in do dia só toma café no dia seguinte.</div></section>`;
   return h;
 }
 function htmlConsumo() {
