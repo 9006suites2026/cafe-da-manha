@@ -43,7 +43,15 @@
 
   // ---------- topo fica mais fino ao rolar ----------
   const header = document.querySelector("header");
-  const rolar = () => header && header.classList.toggle("rolou", window.scrollY > 8);
+  // Afinar o topo diminui a página uns 10px e o navegador corrige a rolagem; com um limite só,
+  // isso fazia o topo afinar/engordar sem parar (tremendo) perto do início da página.
+  // Por isso: afina depois de 60px e só volta ao normal abaixo de 4px.
+  const rolar = () => {
+    if (!header) return;
+    const y = window.scrollY, fino = header.classList.contains("rolou");
+    if (!fino && y > 60) header.classList.add("rolou");
+    else if (fino && y < 4) header.classList.remove("rolou");
+  };
   window.addEventListener("scroll", rolar, { passive: true });
   rolar();
 
