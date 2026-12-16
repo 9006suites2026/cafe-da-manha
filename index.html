@@ -31,6 +31,7 @@
   --grad-cafe:linear-gradient(135deg,#b67a42,#8a5529);
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{scroll-behavior:smooth}
 body{margin:0;font-family:var(--sans);color:var(--ink);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh;
   background:radial-gradient(1100px 520px at 105% -8%,#f1dcbf 0%,transparent 60%),radial-gradient(900px 480px at -10% 0%,#efe2cf 0%,transparent 55%),var(--bg);background-attachment:fixed}
@@ -202,6 +203,7 @@ tr.foot td{font-weight:700;border-bottom:0;background:transparent!important}
 .hist-painel .dias button b{display:block;font-size:15px}
 .ck-box{border:1px solid #9cc3d8;background:#eef6fb;border-radius:8px;padding:10px 12px;margin:10px 0}
 .ck-box .alerta{margin:6px 0}
+#conCkStatus ul.ck-lista{display:block;margin:6px 0 0;padding-left:20px}
 .ck-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:2px 16px}
 label.ck-linha{flex-direction:row;align-items:flex-start;gap:6px;font-size:13px;padding:2px 0;color:var(--ink)}
 label.ck-linha input{margin-top:3px}
@@ -328,36 +330,123 @@ label.conf-chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;colo
 table.rev tr.sem td{background:#f7f2ee}
 table.rev small{color:var(--muted);font-size:11px}
 .printonly{display:none}
+/* ---------- acabamento profissional ---------- */
+.sub-tit{margin:-4px 0 14px;font-size:14px;color:var(--muted)}
+details.ajuda{margin:10px 0 0;font-size:13px;color:var(--muted)}
+details.ajuda>summary{display:inline-flex;align-items:center;gap:7px;cursor:pointer;list-style:none;font-weight:600;font-size:12.5px;color:var(--accent);padding:3px 11px 3px 6px;border-radius:999px;user-select:none;transition:background .2s}
+details.ajuda>summary::-webkit-details-marker{display:none}
+details.ajuda>summary::before{content:"i";display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1.5px solid currentColor;font:italic 700 11px/1 Georgia,serif}
+details.ajuda>summary:hover,details.ajuda[open]>summary{background:#f6ebdc}
+details.ajuda>p{margin:8px 0 0;padding:10px 14px;border-left:3px solid var(--gold);background:var(--soft);border-radius:0 10px 10px 0;line-height:1.55;color:#5e4f42}
+.mut{color:var(--muted)}
+.grid2{align-items:start}
+@media (min-width:761px){#listas>.card{position:sticky;top:84px}}
+/* cartões de total */
+.stat .t{margin-top:-2px}
+.kpis{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;position:relative;z-index:1}
+.kpi{display:inline-flex;align-items:baseline;gap:5px;font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.kpi b{font-size:13.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.kpi.no b{color:var(--danger)}
+.stats .stat:not(.e9006):not(.emadero) .kpi{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:#cdb595}
+.stats .stat:not(.e9006):not(.emadero) .kpi b{color:#f5ead9}
+.stats .stat:not(.e9006):not(.emadero) .kpi.no b{color:#ffb4a8}
+.stat .stat-logo{width:78px}
+/* lista de reservas */
+.logo-emp.logo-mini{width:48px;border-radius:7px;box-shadow:none;vertical-align:middle}
+.tag.sim{background:#e3f1dc;color:#2f5f1f}
+.tag.mao{background:transparent;color:var(--accent);border:1px solid #e2c9a5;padding:1px 7px;font-size:10.5px;cursor:help}
+.lista-res td.l-cafe{white-space:nowrap}
+.lista-res td{padding:8px 8px}
+.lista-res .l-hosp{min-width:170px}
+.lista-res .l-acoes{text-align:right}
+.lista-res .btn.icone{padding:6px 8px}
+.lista-res .btn.icone .i{width:15px;height:15px}
+/* padaria: prévia do pedido */
+.previa{display:grid;grid-template-columns:minmax(170px,220px) 1fr;gap:16px;margin-top:14px;align-items:stretch}
+.previa-tot{border-radius:var(--r-sm);padding:16px 18px;background:linear-gradient(150deg,#24170f,#4d311d);color:#cdb595;display:flex;flex-direction:column;justify-content:center}
+.previa-tot b{font-family:var(--serif);font-size:44px;font-weight:600;line-height:1;background:var(--grad-ouro);-webkit-background-clip:text;background-clip:text;color:transparent}
+.previa-tot small{display:block;margin-top:6px;font-size:12px}
+.previa-itens{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.previa-it{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border:1px solid var(--line);border-radius:var(--r-sm);padding:12px 14px;background:linear-gradient(180deg,#fff,var(--soft))}
+.previa-it span{color:var(--muted);font-size:13px}
+.previa-it b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:620px){.previa{grid-template-columns:1fr}}
+/* consumo do período */
+.con-cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin:22px 0 12px;padding-top:18px;border-top:1px solid var(--line)}
+.con-cab .emp-tit{margin:0}
+.con-cab .emp-tit .logo-emp{width:58px;border-radius:8px}
+.con-cab .emp-tit small{font-family:var(--sans);font-size:13px;font-weight:500;color:var(--muted);margin-left:4px}
+.con-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.con-kpi{border:1px solid var(--line);border-radius:var(--r-sm);padding:12px 16px;background:linear-gradient(180deg,#fff,var(--soft))}
+.con-kpi span{display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.con-kpi b{display:block;font-family:var(--serif);font-size:32px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.con-kpi small{font-size:12px;color:var(--muted)}
+.con-kpi.forte{background:linear-gradient(150deg,#24170f,#4d311d);border-color:transparent;color:#cdb595}
+.con-kpi.forte span,.con-kpi.forte small{color:#cdb595}
+.con-kpi.forte b{background:var(--grad-ouro);-webkit-background-clip:text;background-clip:text;color:transparent}
+@media (max-width:760px){.con-kpis{grid-template-columns:1fr 1fr}}
+.grafico{display:flex;align-items:stretch;gap:6px;height:190px;padding:8px 4px 0;margin-bottom:14px;border-bottom:1px solid var(--line);
+  background:repeating-linear-gradient(to top,transparent 0,transparent 37px,#f3ebdf 37px,#f3ebdf 38px)}
+.barra{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;border:0;background:transparent;cursor:pointer;font:inherit;padding:0 2px;position:relative;border-radius:8px 8px 0 0;transition:background .2s}
+.barra:hover,.barra.sel{background:rgba(201,138,75,.09)}
+.barra-c{display:block;width:min(100%,42px);min-height:2px;height:calc(var(--h) * (100% - 30px));border-radius:4px 4px 0 0;background:#c98a4b;transition:height .6s var(--ease),background .2s}
+.barra:hover .barra-c,.barra.sel .barra-c{background:#9a6233}
+.barra.max .barra-c{background:#8a5529}
+.barra-v{font-size:12px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;opacity:0;transition:opacity .2s}
+.barra.max .barra-v,.barra:hover .barra-v,.barra.sel .barra-v{opacity:1}
+.barra-d{font-size:10.5px;line-height:1.2;color:var(--muted);text-align:center;margin:4px 0 -36px;height:32px}
+.grafico{margin-bottom:46px}
+table.con-dias tr.clicavel{cursor:pointer}
+table.con-dias tr.clicavel.sel td{background:#fbf0e2}
+table.con-dias td.ver{color:var(--accent);font-size:12.5px;font-weight:600;white-space:nowrap;opacity:.55;transition:opacity .2s}
+table.con-dias tr.clicavel:hover td.ver,table.con-dias tr.clicavel.sel td.ver{opacity:1}
+details.con-dia[id]{border-color:#e2c9a5;box-shadow:var(--shadow);padding:10px 14px;scroll-margin-top:90px}
+details.con-dia[id] summary{list-style:none;display:flex;gap:8px;align-items:center;font-size:15px}
+details.con-dia[id] summary::-webkit-details-marker{display:none}
+details.con-dia .fechar{margin-left:auto;font-size:12.5px;color:var(--muted);font-weight:600}
+details.con-dia .fechar:hover{color:var(--danger)}
 @media (max-width:760px){.stats,.grid2{grid-template-columns:1fr}.week{grid-template-columns:repeat(4,1fr)}}
 /* ---------- relatório impresso (A4) ---------- */
 #relatorio{display:none}
 @media print{
-  @page{size:A4 landscape;margin:10mm}
+  @page{size:A4 landscape;margin:9mm 10mm 13mm;
+    @bottom-left{content:"Café da Manhã · 9006 Suites & Reserva Madero";font:8.5px Arial,Helvetica,sans-serif;color:#555}
+    @bottom-right{content:"Página " counter(page) " de " counter(pages);font:8.5px Arial,Helvetica,sans-serif;color:#555}}
   body{background:#fff;color:#000;font-size:11px}
-  header,main>section,.overlay,.toast{display:none!important}
+  header,main>section,.overlay,.toast,.desfazer{display:none!important}
   main{padding:0;max-width:none}
   #relatorio{display:block}
 }
-#relatorio{font-family:Arial,Helvetica,sans-serif;color:#000}
-.r-head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:10px}
-.r-tit{font-size:18px;font-weight:800;letter-spacing:.04em}
-.r-sub{font-size:12px;margin-top:2px}
-.r-data{text-align:right;font-size:12px}
-.r-data b{font-size:20px;display:block}
+#relatorio{font-family:"Segoe UI",Arial,Helvetica,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.r-head{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:2.5px solid #000;padding-bottom:8px;margin-bottom:12px}
+.r-marca{display:flex;align-items:center;gap:12px}
+.r-logos{display:flex;gap:6px}
+.r-logos img{height:38px;width:auto;border-radius:5px;display:block}
+.r-tit{font-size:18px;font-weight:800;letter-spacing:.05em}
+.r-sub{font-size:11.5px;margin-top:2px;color:#333}
+.r-data{text-align:right;font-size:11.5px;text-transform:capitalize}
+.r-data b{font-size:22px;display:block;letter-spacing:.02em}
 #relatorio table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px}
-#relatorio th,#relatorio td{border:1px solid #000;padding:3px 5px;text-align:left;vertical-align:top;color:#000}
-#relatorio th{background:#e6e6e6;font-size:9.5px;text-transform:uppercase;letter-spacing:.03em;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#relatorio th,#relatorio td{border:1px solid #9a9a9a;padding:3.5px 6px;text-align:left;vertical-align:top;color:#000}
+#relatorio th{background:#222;color:#fff;border-color:#222;font-size:9px;text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+#relatorio tbody tr:nth-child(even) td{background:#f3f3f3}
 #relatorio td.num,#relatorio th.num{text-align:center}
-#relatorio tr.total td{font-weight:800;background:#f0f0f0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-#relatorio tr.sem td{background:#f4f4f4;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#relatorio tr.total td{font-weight:800;background:#dedede!important;border-top:1.5px solid #000}
+#relatorio tr.sem td{background:#fff!important;color:#555}
+#relatorio tr.sem td b{color:#000}
 #relatorio .cafe-sim,#relatorio .cafe-nao{white-space:nowrap}
 #relatorio .cafe-sim{font-weight:700}
-#relatorio .cafe-nao{font-weight:800;text-decoration:underline}
+#relatorio td.cafe-nao{font-weight:800;color:#000}
+#relatorio td.cafe-nao::before{content:"✕ ";}
+#relatorio tr.sem td.cafe-nao{background:#e0e0e0!important;outline:1.5px solid #000;outline-offset:-2px}
 #relatorio .falta{font-style:italic;color:#555}
-#relatorio h3{font-size:13px;margin:14px 0 4px;text-transform:uppercase;border-left:5px solid #000;padding-left:6px}
+#relatorio h3{display:flex;align-items:center;gap:8px;font-size:12.5px;margin:16px 0 5px;text-transform:uppercase;letter-spacing:.03em;border-left:5px solid #000;padding-left:7px;break-after:avoid}
+#relatorio h3 img{height:22px;border-radius:3px}
 #relatorio .chk{width:24px}
 #relatorio .r-obs{font-size:10.5px;margin:2px 0 8px}
-.r-assin{display:flex;gap:30px;margin-top:28px;break-inside:avoid}
+#relatorio thead{display:table-header-group}
+#relatorio tr{break-inside:avoid}
+.r-assin{display:flex;gap:30px;margin-top:30px;break-inside:avoid}
 .r-assin div{flex:1;border-top:1px solid #000;padding-top:3px;font-size:10px;text-align:center}
 .r-rodape{margin-top:8px;font-size:9px;color:#333}
 /* =====================================================================
@@ -523,8 +612,9 @@ table.rev small{color:var(--muted);font-size:11px}
     </div>
     <div class="week" id="semana"></div>
     <div class="hist-painel noprint" id="histPainel" hidden></div>
-    <p class="hint noprint">O café conta a partir da manhã seguinte ao check-in até a manhã do check-out. Toque num dia para ver a relação.
-      A relação de cada dia fica <b>salva no histórico</b> sozinha; depois que o dia passa, ela não muda mais e pode ser reimpressa.</p>
+    <details class="ajuda noprint"><summary>Como funciona</summary>
+      <p>O café conta da manhã seguinte ao check-in até a manhã do check-out. Toque num dia para ver a relação.
+      A relação de cada dia fica <b>salva no histórico</b> sozinha; depois que o dia passa, ela não muda mais e pode ser reimpressa.</p></details>
     <div class="hist-aviso noprint" id="histAviso" hidden></div>
   </div>
 
@@ -551,15 +641,16 @@ table.rev small{color:var(--muted);font-size:11px}
 <section class="tab" id="tab-reservas">
   <div class="card" id="cardPdf">
     <h2><svg class="i" aria-hidden="true"><use href="#i-pdf"/></svg>Importar PDFs do café</h2>
-    <p class="hint" style="margin-top:0"><b>1.</b> O PDF da pensão do dia: <b>Controle de Pensão</b> ou <b>Listagem para Café/Pensão</b>.
-      <b>2.</b> Com o Controle de Pensão, envie também a <b>Previsão de Check-in do dia</b>: quem ainda vai chegar às 14h sai da relação (o café deles é só amanhã), pelo nº da reserva.
-      Pode arrastar os dois juntos. O empreendimento e a data são lidos dos próprios PDFs.
-      O PDF é lido aqui mesmo no navegador e não é enviado para nenhum lugar. Antes de salvar, você confere e corrige tudo.</p>
+    <p class="sub-tit">Solte a pensão do dia e, se quiser, a previsão de check-in — os dois juntos funcionam.</p>
+    <details class="ajuda"><summary>Como funciona</summary>
+      <p><b>1.</b> O PDF da pensão do dia: <b>Controle de Pensão</b> ou <b>Listagem para Café/Pensão</b>.
+      <b>2.</b> A <b>Previsão de Check-in do dia</b>: todo check-in do dia sai do café desse dia (entrada a partir das 14h, o café é só amanhã). Vale também para pensão já salva.
+      O empreendimento e a data são lidos dos próprios PDFs. O PDF é lido aqui mesmo no navegador e não é enviado para nenhum lugar. Antes de salvar, você confere e corrige tudo.</p></details>
     <div class="row">
       <label>Empreendimento deste PDF<select id="pdfEmp"></select></label>
       <label class="drop" id="pdfDrop"><span><b>1. PDF da pensão</b> (Controle de Pensão ou Listagem)<br><small>arraste aqui ou <u>clique para escolher</u></small></span>
         <input type="file" id="pdfFile" accept="application/pdf,.pdf" multiple hidden></label>
-      <label class="drop drop-ck" id="ckDrop"><span><b>2. Previsão de Check-in do dia</b> (opcional)<br><small>tira da relação quem ainda chega às 14h · <u>clique para escolher</u></small></span>
+      <label class="drop drop-ck" id="ckDrop"><span><b>2. Previsão de Check-in do dia</b> (opcional)<br><small>todo check-in do dia sai do café desse dia · <u>clique para escolher</u></small></span>
         <input type="file" id="ckFile" accept="application/pdf,.pdf" multiple hidden></label>
     </div>
     <p class="hint" id="ckStatus" style="margin:6px 0 0"></p>
@@ -594,7 +685,9 @@ table.rev small{color:var(--muted);font-size:11px}
       <button class="btn" type="submit" id="btnSalvar">Adicionar</button>
       <button class="btn sec" type="button" id="btnCancelar" style="display:none">Cancelar</button>
     </form>
-    <p class="hint"><b>Reserva Madero: café sempre incluso.</b> 9006 Suites: regra do café pelo nº da reserva — <b>a partir de 20208 = COM café</b>; <b>abaixo de 20208 = SEM café</b>. Ao digitar o número, "Café incluso" é marcado ou desmarcado sozinho. Para uma exceção, mude à mão e marque a reserva como <b>Conferida</b> — aí ela fica assim nos próximos dias.</p>
+    <details class="ajuda"><summary>Regra do café</summary>
+      <p><b>Reserva Madero: café sempre incluso.</b> 9006 Suites: pelo nº da reserva — <b>a partir de 20208 = COM café</b>; <b>abaixo de 20208 = SEM café</b>.
+      Ao digitar o número, "Café incluso" é marcado ou desmarcado sozinho. Para uma exceção, mude à mão: a marca vale para todos os dias dessa reserva, inclusive nas próximas pensões e no relatório de consumo.</p></details>
   </div>
 
   <div class="card">
@@ -614,9 +707,10 @@ table.rev small{color:var(--muted);font-size:11px}
 
   <div class="card">
     <h2>Colar várias reservas (do Excel / sistema do hotel)</h2>
-    <p class="hint" style="margin-top:0">Uma reserva por linha, colunas separadas por TAB (copiado do Excel) ou ponto e vírgula, nesta ordem:<br>
-    <b>Empreendimento ; Apto ; Hóspede ; Adultos ; Crianças ; Check-in ; Check-out ; Acompanhante(s) ; Café</b><br>
-    Datas em dd/mm/aaaa. Empreendimento: "9006" ou "Madero". As duas últimas colunas são opcionais: Café = "S" (com café, padrão) ou "N" (sem café).</p>
+    <details class="ajuda" style="margin-top:0;margin-bottom:10px"><summary>Formato das colunas</summary>
+      <p>Uma reserva por linha, colunas separadas por TAB (copiado do Excel) ou ponto e vírgula, nesta ordem:<br>
+      <b>Empreendimento ; Apto ; Hóspede ; Adultos ; Crianças ; Check-in ; Check-out ; Acompanhante(s) ; Café</b><br>
+      Datas em dd/mm/aaaa. Empreendimento: "9006" ou "Madero". As duas últimas colunas são opcionais: Café = "S" (com café, padrão) ou "N" (sem café).</p></details>
     <textarea id="txtImport" placeholder="9006;101;João Silva;2;1;25/11/2026;28/11/2026;Ana Silva;S&#10;Madero;204;Maria Souza;1;0;26/11/2026;27/11/2026;;N"></textarea>
     <div class="row" style="margin-top:8px"><button class="btn" id="btnImport"><svg class="i" aria-hidden="true"><use href="#i-mais"/></svg>Importar linhas</button></div>
   </div>
@@ -627,9 +721,12 @@ table.rev small{color:var(--muted);font-size:11px}
 <section class="tab" id="tab-consumo">
   <div class="card">
     <h2><svg class="i" aria-hidden="true"><use href="#i-grafico"/></svg>Consumo do café por período</h2>
-    <p class="hint" style="margin-top:0">Solte o <b>Controle de Pensão do período</b> (ex.: 24 a 30/11) no campo 1 e, no campo 2, a <b>Previsão de Check-in</b> dos dias que quiser corrigir (ex.: só a de 30/11).
-      O sistema separa os dias e aplica as mesmas regras do dia a dia: <b>no 9006 Suites, reserva a partir de 20208 = COM café, abaixo = SEM; no Reserva Madero, café sempre incluso</b>, e quem chegou à tarde só toma café no dia seguinte.
-      <b>Não altera as reservas</b> — é só para conferência e consumo. Faça um empreendimento de cada vez (os dois aparecem juntos no final).</p>
+    <p class="sub-tit">Um empreendimento de cada vez: o Controle de Pensão do período e, se quiser, as previsões de check-in. Não altera as reservas.</p>
+    <details class="ajuda"><summary>Como funciona</summary>
+      <p>Solte o <b>Controle de Pensão do período</b> (ex.: 24 a 30/11) no campo 1 e, no campo 2, a <b>Previsão de Check-in</b> dos dias que quiser corrigir (ex.: só a de 30/11).
+      O sistema separa os dias e aplica as mesmas regras do dia a dia: <b>no 9006 Suites, reserva a partir de 20208 = COM café, abaixo = SEM; no Reserva Madero, café sempre incluso</b>;
+      reserva marcada à mão COM ou SEM café vale em todos os dias; e todo check-in do dia só toma café no dia seguinte.
+      É só para conferência e consumo. Faça um empreendimento de cada vez (os dois aparecem juntos no final).</p></details>
     <div class="row">
       <label>Empreendimento<select id="conEmp"></select></label>
       <label class="drop" id="conDrop"><span><b>1. Controle de Pensão do período</b><br><small>arraste aqui ou <u>clique para escolher</u></small></span>
@@ -644,8 +741,16 @@ table.rev small{color:var(--muted);font-size:11px}
 
 <section class="tab" id="tab-config">
   <div class="card">
-    <h2>Itens do pedido à padaria (quantidade por pessoa)</h2>
-    <p class="hint" style="margin-top:0">Ajuste conforme o consumo real do restaurante. Unidades "g" e "ml" viram kg e L automaticamente.</p>
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h2 style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-padaria"/></svg><span id="previaTit">Pedido de amanhã</span></h2>
+      <button class="btn sec" id="btnCopiar2" type="button"><svg class="i" aria-hidden="true"><use href="#i-copiar"/></svg>Copiar p/ WhatsApp</button>
+    </div>
+    <div class="previa" id="previa"></div>
+  </div>
+
+  <div class="card">
+    <h2>Quantidade por pessoa</h2>
+    <p class="sub-tit">Ajuste conforme o consumo real do restaurante. Unidades "g" e "ml" viram kg e L automaticamente.</p>
     <table class="itens">
       <thead><tr><th style="width:40%">Item</th><th>Unidade</th><th class="num">Por adulto</th><th class="num">Por criança</th><th></th></tr></thead>
       <tbody id="listaItens"></tbody>
@@ -742,7 +847,8 @@ table.rev small{color:var(--muted);font-size:11px}
     <symbol id="i-grafico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></symbol>
     <symbol id="i-mais" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-baixar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/></symbol>
-    <symbol id="i-lixo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-editar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-lixo"viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
     <symbol id="i-sair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
     <symbol id="i-alerta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
     <symbol id="i-pergunta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>

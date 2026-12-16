@@ -434,21 +434,29 @@ function renderRelacao() {
   renderHistAviso();
   agendarHistorico();
 
+  // faixa de 7 dias: a partir de hoje; se o dia aberto estiver fora dela, centraliza nele
+  const h0 = hoje(), noFaixa = diaSel >= h0 && diaSel <= addDays(h0, 6);
+  const ini = noFaixa ? h0 : addDays(diaSel, -3);
   let w = "";
   for (let i = 0; i < 7; i++) {
-    const d = addDays(hoje(), i), r = resumo(d);
-    const nome = i === 0 ? "hoje" : i === 1 ? "amanhã" : diaSemana(d);
+    const d = addDays(ini, i), r = resumo(d);
+    const nome = d === h0 ? "hoje" : d === addDays(h0, 1) ? "amanhã" : diaSemana(d);
     w += `<div class="day ${d === diaSel ? "sel" : ""}" data-dia="${d}">${nome} ${brCurto(d)}<b>${r.T}</b>pessoas</div>`;
   }
   $("semana").innerHTML = w;
 
-  let s = "";
+  // cartões: o número grande é o total de pessoas; embaixo, os detalhes em "pílulas"
+  const kpi = (n, t, c = "") => `<span class="kpi ${c}"><b>${n}</b>${t}</span>`;
+  let s = "", aptosT = 0, semT = 0, exT = 0;
   for (const k in EMP) {
     const o = res.emp[k];
-    s += `<div class="stat e${k}"><span class="logo-emp l${k} stat-logo" role="img" aria-label="Logo ${EMP[k]}"></span><div class="lbl">${EMP[k]}</div><div class="n">${o.tot}</div>
-      <div class="t">${pessoas(o.totA, o.totC)} · ${pl(o.aptosCafe, "apto")} com café${o.semCafe ? ` · ${o.semCafe} sem café` : ""}${o.exA + o.exC ? ` · +${o.exA + o.exC} extra` : ""}</div></div>`;
+    aptosT += o.aptosCafe; semT += o.semCafe; exT += o.exA + o.exC;
+    s += `<div class="stat e${k}"><span class="logo-emp l${k} stat-logo" role="img" aria-label="Logo ${EMP[k]}"></span><div class="lbl">${EMP[k]}</div>
+      <div class="n">${o.tot}</div><div class="t">${o.tot === 1 ? "pessoa" : "pessoas"} no café</div>
+      <div class="kpis">${kpi(o.totA, o.totA === 1 ? "adulto" : "adultos")}${o.totC ? kpi(o.totC, o.totC === 1 ? "criança" : "crianças") : ""}${kpi(o.aptosCafe, "aptos com café")}${o.semCafe ? kpi(o.semCafe, "sem café", "no") : ""}${o.exA + o.exC ? kpi(o.exA + o.exC, "extras") : ""}</div></div>`;
   }
-  s += `<div class="stat"><div class="lbl">Total do café</div><div class="n">${res.T}</div><div class="t">${pessoas(res.A, res.C)}</div></div>`;
+  s += `<div class="stat"><div class="lbl">Total do café</div><div class="n">${res.T}</div><div class="t">${res.T === 1 ? "pessoa" : "pessoas"} nos dois hotéis</div>
+    <div class="kpis">${kpi(res.A, res.A === 1 ? "adulto" : "adultos")}${res.C ? kpi(res.C, res.C === 1 ? "criança" : "crianças") : ""}${kpi(aptosT, "aptos com café")}${semT ? kpi(semT, "sem café", "no") : ""}${exT ? kpi(exT, "extras") : ""}</div></div>`;
   $("stats").innerHTML = s;
 
   // não redesenha as listas enquanto alguém digita um extra (evita perder o que está digitando)
@@ -462,7 +470,7 @@ function renderRelacao() {
           : `<button class="btn-conf${r.conferida ? " ok" : ""} noprint" data-conf="${esc(r.id)}" title="${r.conferida ? "Conferida — clique para desmarcar" : "Marcar como conferida"}" style="padding:1px 7px">${r.conferida ? "✓" : "○"}</button> `}<b>${esc(r.apto)}</b></td>
         <td>${esc(r.hospede)}${r.reserva ? ` <small style="color:var(--muted)">· Res. ${esc(r.reserva)}</small>` : ""}${acompDe(r).map(a => `<br><small>+ ${esc(a)}</small>`).join("")}${r.obs ? `<br><small style="color:var(--muted)">${esc(r.obs)}</small>` : ""}</td>
         <td class="num">${num(r.adultos)}</td><td class="num">${num(r.criancas)}</td>
-        <td>${r.cafe ? "" : '<span class="tag no">sem café</span> '}${saidaIncerta(r) ? "" : r.checkout === diaSel ? '<span class="tag out">sai hoje</span>' : "até " + brCurto(r.checkout)}</td></tr>`).join("");
+        <td>${r.cafe ? "" : '<span class="tag no">sem café</span> '}${saidaIncerta(r) ? (r.cafe ? '<span class="mut">—</span>' : "") : r.checkout === diaSel ? '<span class="tag out">sai hoje</span>' : `<span class="mut">até</span> ${brCurto(r.checkout)}`}</td></tr>`).join("");
       if (!rows) rows = `<tr><td colspan="5" class="empty">Nenhum apartamento hospedado neste dia.</td></tr>`;
       else rows += `<tr class="foot"><td colspan="2">Com café: ${pl(o.aptosCafe, "apto")}${o.semCafe ? ` · sem café: ${o.semCafe}` : ""}</td><td class="num">${o.adultos}</td><td class="num">${o.criancas}</td><td></td></tr>`;
       l += `<div class="card"><h3 class="row" style="justify-content:space-between;align-items:center"><span class="emp-tit"><span class="logo-emp l${k}" aria-hidden="true"></span>${EMP[k]}</span>
@@ -485,11 +493,22 @@ function renderRelacao() {
     : `<tr><td colspan="2" class="empty">Sem pessoas previstas para este dia.</td></tr>`;
   $("pedidoHint").textContent = `Calculado para ${pl(res.T, "pessoa")}, com ${+db.margem || 0}% de margem. Ajuste as quantidades por pessoa em "Pedido padaria & backup".`;
   $("printFoot").textContent = "Gerado em " + new Date().toLocaleString("pt-BR");
+  renderPrevia();
+}
+// aba Padaria: o pedido de amanhã já calculado, em cartões (muda na hora ao ajustar as quantidades)
+function renderPrevia() {
+  const el = $("previa"); if (!el) return;
+  const dia = addDays(hoje(), 1), res = resumo(dia), p = pedido(res);
+  $("previaTit").textContent = `Pedido de amanhã · ${diaSemana(dia)} ${brCurto(dia)}`;
+  el.innerHTML = `<div class="previa-tot"><b>${res.T}</b>${res.T === 1 ? "pessoa" : "pessoas"}<small>${pessoas(res.A, res.C)} · margem ${+db.margem || 0}%</small></div>`
+    + (res.T && p.length
+      ? `<div class="previa-itens">${p.map(i => `<div class="previa-it"><span>${esc(i.nome)}</span><b>${esc(fmtQ(i.q, i.un))}</b></div>`).join("")}</div>`
+      : `<p class="empty" style="margin:0">Ainda não há pessoas previstas para amanhã. Importe a pensão do dia na aba Reservas.</p>`);
 }
 
-function textoWhatsApp() {
-  const res = resumo(diaSel);
-  let t = `☕ *Café da manhã – ${dataLonga(diaSel)}*\n\n`;
+function textoWhatsApp(dia = diaSel) {
+  const res = resumo(dia);
+  let t = `☕ *Café da manhã – ${dataLonga(dia)}*\n\n`;
   for (const k in EMP) {
     const o = res.emp[k];
     t += `*${EMP[k]}:* ${pl(o.tot, "pessoa")} (${pessoas(o.totA, o.totC)}) – ${pl(o.aptosCafe, "apto")}${o.semCafe ? ` (+${o.semCafe} sem café)` : ""}\n`;
@@ -502,13 +521,17 @@ function textoWhatsApp() {
 
 // ---------- relatório impresso padronizado ----------
 let usuarioEmail = "";
+// logos na folha impressa (mesmos arquivos da tela, já em cache)
+const LOGO_IMG = { "9006": "img/logo-9006.webp", madero: "img/logo-madero.webp" };
+const logoImp = k => LOGO_IMG[k] ? `<img src="${LOGO_IMG[k]}" alt="${esc(EMP[k])}">` : "";
+const logosImpressao = (emps = Object.keys(EMP)) => `<span class="r-logos">${emps.map(logoImp).join("")}</span>`;
 function renderRelatorio() {
   const dia = diaSel, res = resumo(dia);
   const semana = toDate(dia).toLocaleDateString("pt-BR", { weekday: "long" });
   const soma = f => Object.keys(EMP).reduce((s, k) => s + f(res.emp[k]), 0);
 
   let h = `<div class="r-head">
-    <div><div class="r-tit">RELAÇÃO DO CAFÉ DA MANHÃ</div><div class="r-sub">9006 Suites · Reserva Madero</div></div>
+    <div class="r-marca">${logosImpressao()}<div><div class="r-tit">RELAÇÃO DO CAFÉ DA MANHÃ</div><div class="r-sub">9006 Suites · Reserva Madero</div></div></div>
     <div class="r-data">${semana}<b>${br(dia)}</b></div></div>`;
 
   // quadro-resumo
@@ -526,7 +549,7 @@ function renderRelatorio() {
   // lista por empreendimento
   for (const k in EMP) {
     const o = res.emp[k];
-    h += `<h3>${EMP[k]} — ${pl(o.tot, "pessoa")} no café</h3>`;
+    h += `<h3>${logoImp(k)}${EMP[k]} — ${pl(o.tot, "pessoa")} no café</h3>`;
     if (!o.aptos.length) { h += `<p class="r-obs">Nenhum apartamento hospedado.</p>`; }
     else {
       h += `<table><thead><tr><th style="width:7%">Apto</th><th style="width:8%">Reserva</th><th style="width:20%">Hóspede</th><th style="width:22%">Acompanhante(s)</th>
@@ -987,7 +1010,7 @@ async function processarPdf(file) {
     const txt1 = semAcento(tc1.items.map(i => i.str).join("")).replace(/\s/g, "");
     if (txt1.includes("PREVISAODECHECK-IN") || txt1.includes("PREVISAODECHECKIN")) {
       const c = await interpretarCheckins(doc);
-      if (!c.checkins.length) { toast("Não encontrei check-ins nesse PDF de previsão.", 4000); return; }
+      if (!c.checkins.length) { if (!imp) aviso(""); toast("Não encontrei check-ins nesse PDF de previsão.", 4000); return; }
       const ck = { arquivo: file.name, ...c };
       checkinsLidos[empDoCk(c)] = ck;
       renderCheckinsStatus();
@@ -1287,15 +1310,15 @@ function renderReservas() {
     .sort((a, b) => a.checkin.localeCompare(b.checkin) || a.emp.localeCompare(b.emp) || String(a.apto).localeCompare(String(b.apto), "pt-BR", { numeric: true }));
   $("listaRes").innerHTML = lista.length ? lista.map(r => `<tr class="${r.conferida ? "conf" : ""}">
       <td class="l-conf">${botaoConf(r)}</td>
-      <td class="l-emp" data-label="Emp."><span class="tag e${esc(r.emp)}">${r.emp === "9006" ? "9006" : "Madero"}</span></td>
+      <td class="l-emp" data-label="Emp."><span class="logo-emp logo-mini l${esc(r.emp)}" role="img" aria-label="${esc(EMP[r.emp] || r.emp)}" title="${esc(EMP[r.emp] || r.emp)}"></span></td>
       <td class="l-apto" data-label="Apto"><b>${esc(r.apto)}</b></td><td class="l-res" data-label="Reserva">${esc(r.reserva) || "—"}</td>
       <td class="l-hosp" data-label="Hóspede">${esc(r.hospede) || "—"}</td><td class="l-acomp" data-label="Acompanhante(s)">${acompDe(r).map(esc).join("<br>") || "—"}</td>
       <td class="num l-ad" data-label="Ad.">${num(r.adultos)}</td><td class="num l-cr" data-label="Cr.">${num(r.criancas)}</td>
       <td class="l-in" data-label="Café de">${br(addDays(r.checkin, 1))}</td><td class="l-out" data-label="Café até">${br(r.checkout)}</td>
-      <td class="l-cafe" data-label="Café">${r.cafe ? "✔ com café" : '<span class="tag no">sem café</span>'}</td>
+      <td class="l-cafe" data-label="Café">${r.cafe ? '<span class="tag sim">COM café</span>' : '<span class="tag no">SEM café</span>'}${cafeManualOk(r.cafe_manual) ? ' <span class="tag mao" title="Marcado à mão: vale em todos os dias desta reserva">à mão</span>' : ""}</td>
       <td class="l-obs" data-label="Obs."><small>${esc(r.obs) || "—"}</small></td>
-      <td class="l-acoes" style="white-space:nowrap"><button class="btn sec small" data-edit="${esc(r.id)}">Editar</button>
-        <button class="btn danger small" data-del="${esc(r.id)}">✕</button></td></tr>`).join("")
+      <td class="l-acoes" style="white-space:nowrap"><button class="btn sec small icone" data-edit="${esc(r.id)}" title="Editar" aria-label="Editar apto ${esc(r.apto)}"><svg class="i" aria-hidden="true"><use href="#i-editar"/></svg></button>
+        <button class="btn danger small icone" data-del="${esc(r.id)}" title="Excluir" aria-label="Excluir apto ${esc(r.apto)}"><svg class="i" aria-hidden="true"><use href="#i-lixo"/></svg></button></td></tr>`).join("")
     : `<tr><td colspan="13" class="empty">Nenhuma reserva encontrada.</td></tr>`;
 }
 
@@ -1419,12 +1442,14 @@ $("btnImprimir").onclick = imprimirRelacao;
 $("btnImprimirRel").onclick = imprimirRelacao;
 $("chkPedidoPrint").checked = localStorage.getItem("cafe-print-pedido") === "1";
 $("chkPedidoPrint").onchange = e => localStorage.setItem("cafe-print-pedido", e.target.checked ? "1" : "0");
-$("btnCopiar").onclick = async () => {
-  const t = textoWhatsApp();
+async function copiarWhatsApp(dia) {
+  const t = textoWhatsApp(dia);
   try { await navigator.clipboard.writeText(t); }
   catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
   toast("Copiado! É só colar no WhatsApp.");
-};
+}
+$("btnCopiar").onclick = () => copiarWhatsApp(diaSel);
+$("btnCopiar2").onclick = () => copiarWhatsApp(addDays(hoje(), 1));
 
 // importação de PDF
 for (const k in EMP) $("pdfEmp").add(new Option(EMP[k], k));
@@ -1617,13 +1642,28 @@ function tabelaRelacaoDia(l) {
 function tabelaConsumo(emp, x) {
   const n = (v, s) => v ? s + v : "0";
   const maoTxt = (c, s) => [c ? "+" + c : "", s ? "−" + s : ""].filter(Boolean).join(" ") || "0";
-  return `<h3 class="con-tit">${esc(EMP[emp])} — ${br(x.periodo[0])} a ${br(x.periodo[1])}</h3>
-    <p class="hint" style="margin:0 0 6px">${esc(x.arquivo)} · ${x.ck ? `previsão de check-in: ${esc(x.ck.arquivo)}` : "<b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p>
-    <table class="con"><thead><tr><th>Dia</th><th class="num">Aptos</th><th class="num">Adultos</th><th class="num">Crianças</th><th class="num">Pessoas com café</th></tr></thead><tbody>
-      ${x.linhas.map(l => `<tr><td>${diaSemana(l.dia)} ${br(l.dia)}</td><td class="num">${l.aptos}</td><td class="num">${l.adultos}</td><td class="num">${l.criancas}</td><td class="num"><b>${l.pessoas}</b></td></tr>`).join("")}
-      <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.aptos}</td><td class="num">${x.total.adultos}</td><td class="num">${x.total.criancas}</td><td class="num"><b>${x.total.pessoas}</b></td></tr>
+  const nDias = x.linhas.length, maior = x.linhas.reduce((m, l) => l.pessoas > m.pessoas ? l : m, x.linhas[0] || { pessoas: 0, dia: "" });
+  const media = nDias ? (x.total.pessoas / nDias).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "0";
+  const temCr = x.total.criancas > 0, id = d => `con-${emp}-${d}`;
+  const topo = Math.max(1, maior.pessoas);
+  // gráfico de barras: uma barra por dia, só o maior dia com número fixo; os outros mostram ao passar o mouse
+  const barras = x.linhas.map(l => `<button type="button" class="barra${l === maior ? " max" : ""}" data-abre="${id(l.dia)}" title="${diaSemana(l.dia)} ${br(l.dia)}: ${pl(l.pessoas, "pessoa")} em ${pl(l.aptos, "apto")}">
+      <span class="barra-v">${l.pessoas}</span><span class="barra-c" style="--h:${(l.pessoas / topo).toFixed(3)}"></span>
+      <span class="barra-d">${diaSemana(l.dia)}<br>${brCurto(l.dia)}</span></button>`).join("");
+  return `<div class="con-cab"><h3 class="emp-tit"><span class="logo-emp l${emp}" aria-hidden="true"></span>${esc(EMP[emp])}<small>${br(x.periodo[0])} a ${br(x.periodo[1])}</small></h3>
+    <p class="hint" style="margin:0">${esc(x.arquivo)} · ${x.ck ? `previsão de check-in: ${esc(x.ck.arquivo)}` : "<b>sem previsão de check-in</b> (quem chegou à tarde pode estar contado a mais)"}</p></div>
+    <div class="con-kpis">
+      <div class="con-kpi forte"><span>Cafés no período</span><b>${x.total.pessoas}</b><small>${pl(nDias, "dia")}</small></div>
+      <div class="con-kpi"><span>Média por dia</span><b>${media}</b><small>pessoas</small></div>
+      <div class="con-kpi"><span>Dia de maior movimento</span><b>${maior.pessoas}</b><small>${maior.dia ? `${diaSemana(maior.dia)} ${br(maior.dia)}` : "—"}</small></div>
+      <div class="con-kpi"><span>Diárias com café</span><b>${x.total.aptos}</b><small>aptos × dias</small></div>
+    </div>
+    <div class="grafico" role="img" aria-label="Pessoas com café por dia">${barras}</div>
+    <table class="con con-dias"><thead><tr><th>Dia</th><th class="num">Aptos</th><th class="num">Adultos</th>${temCr ? '<th class="num">Crianças</th>' : ""}<th class="num">Pessoas com café</th><th></th></tr></thead><tbody>
+      ${x.linhas.map(l => `<tr class="clicavel" data-abre="${id(l.dia)}"><td>${diaSemana(l.dia)} ${br(l.dia)}</td><td class="num">${l.aptos}</td><td class="num">${l.adultos}</td>${temCr ? `<td class="num">${l.criancas}</td>` : ""}<td class="num"><b>${l.pessoas}</b></td><td class="num ver">ver relação ›</td></tr>`).join("")}
+      <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.aptos}</td><td class="num">${x.total.adultos}</td>${temCr ? `<td class="num">${x.total.criancas}</td>` : ""}<td class="num"><b>${x.total.pessoas}</b></td><td></td></tr>
     </tbody></table>
-    ${x.linhas.map(l => `<details class="con-dia"><summary><svg class="i" aria-hidden="true"><use href="#i-grafico"/></svg> ${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")} (ver relação)</summary>${tabelaRelacaoDia(l)}</details>`).join("")}
+    ${x.linhas.map(l => `<details class="con-dia" id="${id(l.dia)}" hidden><summary>${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")}<span class="fechar">fechar ✕</span></summary>${tabelaRelacaoDia(l)}</details>`).join("")}
     <details class="con-dia"><summary>Como a conta foi feita (PDF × regras)</summary>
     <div style="overflow-x:auto"><table class="con">
       <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (${CAFE_SEMPRE[emp] ? "café sempre incluso" : "≥ " + RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
@@ -1640,17 +1680,17 @@ function tabelaConsumo(emp, x) {
 function htmlImpressaoConsumo() {
   const emps = Object.keys(EMP).filter(e => calcularConsumo(e));
   const calc = Object.fromEntries(emps.map(e => [e, calcularConsumo(e)]));
-  const cab = (titulo, sub, dir) => `<div class="r-head"><div><div class="r-tit">${titulo}</div><div class="r-sub">${sub}</div></div><div class="r-data">${dir}</div></div>`;
+  const cab = (titulo, sub, dir, quais) => `<div class="r-head"><div class="r-marca">${logosImpressao(quais)}<div><div class="r-tit">${titulo}</div><div class="r-sub">${sub}</div></div></div><div class="r-data">${dir}</div></div>`;
   let h = "";
   for (const e of emps) for (const l of calc[e].linhas) {
-    h += `<section class="pag">${cab("RELAÇÃO DO CAFÉ DA MANHÃ", esc(EMP[e]) + " · consumo do período", `${diaSemana(l.dia)}<b>${br(l.dia)}</b>`)}
+    h += `<section class="pag">${cab("RELAÇÃO DO CAFÉ DA MANHÃ", esc(EMP[e]) + " · consumo do período", `${diaSemana(l.dia)}<b>${br(l.dia)}</b>`, [e])}
       <p class="r-obs"><b>${pl(l.pessoas, "pessoa")} com café</b> (${pl(l.adultos, "adulto")}${l.criancas ? `, ${pl(l.criancas, "criança")}` : ""}) em ${pl(l.aptos, "apto")}.</p>
       ${tabelaRelacaoDia(l)}</section>`;
   }
   // resumo final
   const dias = [...new Set(emps.flatMap(e => calc[e].linhas.map(l => l.dia)))].sort();
   const v = (e, d, k) => { const l = calc[e].linhas.find(x => x.dia === d); return l ? l[k] : 0; };
-  h += `<section>${cab("CONSUMO DO CAFÉ — RESUMO DO PERÍODO", emps.map(e => esc(EMP[e])).join(" · "), `período<b>${br(dias[0])} a ${br(dias[dias.length - 1])}</b>`)}
+  h += `<section>${cab("CONSUMO DO CAFÉ — RESUMO DO PERÍODO", emps.map(e => esc(EMP[e])).join(" · "), `período<b>${br(dias[0])} a ${br(dias[dias.length - 1])}</b>`, emps)}
     <table><thead><tr><th>Dia</th>${emps.map(e => `<th class="num">${esc(EMP[e])}<br><small>aptos · pessoas</small></th>`).join("")}<th class="num">Total de cafés</th></tr></thead><tbody>
     ${dias.map(d => `<tr><td>${diaSemana(d)} ${br(d)}</td>${emps.map(e => `<td class="num">${v(e, d, "aptos")} · <b>${v(e, d, "pessoas")}</b></td>`).join("")}
       <td class="num"><b>${emps.reduce((s, e) => s + v(e, d, "pessoas"), 0)}</b></td></tr>`).join("")}
@@ -1703,6 +1743,22 @@ function renderConsumo() {
         <button class="btn sec" id="btnConLimpar" type="button">Limpar</button></div>` : "");
 }
 $("conResultado").addEventListener("click", e => {
+  // clicar num dia (tabela ou barra) abre a relação daquele dia logo abaixo; clicar de novo fecha
+  const ab = e.target.closest("[data-abre]");
+  if (ab) {
+    const d = document.getElementById(ab.dataset.abre); if (!d) return;
+    const abrir = d.hidden;
+    $("conResultado").querySelectorAll("details.con-dia[id]").forEach(x => { x.hidden = true; x.open = false; });
+    $("conResultado").querySelectorAll("[data-abre].sel").forEach(x => x.classList.remove("sel"));
+    if (abrir) {
+      d.hidden = false; d.open = true;
+      $("conResultado").querySelectorAll(`[data-abre="${ab.dataset.abre}"]`).forEach(x => x.classList.add("sel"));
+      d.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    return;
+  }
+  const fe = e.target.closest("details.con-dia[id] summary");
+  if (fe) { e.preventDefault(); const d = fe.parentElement; d.hidden = true; d.open = false; $("conResultado").querySelectorAll("[data-abre].sel").forEach(x => x.classList.remove("sel")); return; }
   if (e.target.id === "btnConLimpar") { for (const k in consumo) delete consumo[k]; renderConsumo(); }
   if (e.target.id === "btnConImprimir") {
     imprimindoConsumo = true;
@@ -1784,7 +1840,7 @@ async function alternarConferida(id) {
 }
 $("listaRes").onclick = async e => {
   const conf = e.target.closest("[data-conf]"); if (conf) { alternarConferida(conf.dataset.conf); return; }
-  const ed = e.target.dataset.edit, del = e.target.dataset.del;
+  const bt = e.target.closest("[data-edit],[data-del]"), ed = bt && bt.dataset.edit, del = bt && bt.dataset.del;
   if (ed) {
     const r = db.reservas.find(x => x.id === ed); if (!r) return;
     editId = r.id; $("fEmp").value = r.emp; $("fApto").value = r.apto; $("fReserva").value = r.reserva || ""; $("fHosp").value = r.hospede || "";
