@@ -914,6 +914,7 @@ function agruparPorApto(pessoas) {
 }
 
 let imp = null;          // importação em conferência (PDF da pensão)
+const consumo = {};   // empreendimento -> { pensao: {arquivo, r}, ck: {arquivo, c} }
 // Check-in x pensão: cruza pelo nº da reserva E pelo apto — numa reserva de grupo, cada apto
 // é um caso (tirar um apto à mão não mexe nos outros). Sem apto no PDF, vale a reserva toda.
 const chaveCk = (res, apto) => String(res ?? "").trim() + "|" + String(apto ?? "").trim();
@@ -1102,9 +1103,42 @@ function montarItens() {
   prepararImportacao(false);
 }
 function renderCheckinsStatus() {
+  atualizarDrops();
   const el = $("ckStatus"); if (!el) return;
   el.innerHTML = Object.entries(checkinsLidos).map(([k, c]) =>
     `✓ <b>${esc(c.arquivo)}</b> — ${EMP[k] ? esc(EMP[k]) + " · " : ""}${c.checkins.length} check-ins de ${br(c.data || "")} <button class="linkbtn" data-tirar-ck-emp="${esc(k)}" type="button" style="color:var(--danger);padding:2px 6px">✕ remover</button>`).join("<br>");
+}
+// ---------- os campos de soltar PDF mostram o arquivo que está neles ----------
+// arqs: [{ nome, info }] · lendo: o arquivo acabou de ser colocado e ainda está sendo lido
+function estadoDrop(id, arqs, lendo = false) {
+  const z = $(id), alvo = z && z.querySelector(".drop-arq"); if (!alvo) return;
+  const chave = (lendo ? "lendo:" : "") + arqs.map(a => a.nome + "·" + a.info).join("|");
+  if (z.dataset.arq === chave) return;
+  const antes = z.dataset.arq || "";
+  z.dataset.arq = chave;
+  z.classList.toggle("lendo", lendo && arqs.length > 0);
+  z.classList.toggle("carregado", !lendo && arqs.length > 0);
+  if (!arqs.length) z.classList.remove("chegou");
+  alvo.innerHTML = arqs.map(a => `<span class="arq-chip${lendo ? " lendo" : ""}"><span class="pdf-ico" aria-hidden="true"><i>PDF</i></span>
+    <span class="arq-txt"><span class="arq-nome" title="${esc(a.nome)}">${esc(a.nome)}</span><span class="arq-info">${esc(a.info)}</span></span>
+    <span class="arq-ok" aria-hidden="true">${lendo ? "" : "✓"}</span></span>`).join("");
+  // acabou de chegar um arquivo novo: o campo dá um pulso verde
+  if (!lendo && arqs.length && antes !== chave) { z.classList.remove("chegou"); void z.offsetWidth; z.classList.add("chegou"); }
+}
+const nomesLendo = files => [...(files || [])].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf").map(f => ({ nome: f.name, info: "lendo o PDF…" }));
+function atualizarDrops() {
+  // importação do dia: pensão em conferência e previsões de check-in lidas
+  estadoDrop("pdfDrop", imp ? [{ nome: imp.arquivo, info: [EMP[$("pdfEmp").value], imp.data && br(imp.data), pl(imp.itens.length, "apto")].filter(Boolean).join(" · ") }] : []);
+  estadoDrop("ckDrop", Object.entries(checkinsLidos).map(([k, c]) => ({ nome: c.arquivo, info: [EMP[k], pl(c.checkins.length, "check-in"), c.data && br(c.data)].filter(Boolean).join(" · ") })));
+  // consumo do período
+  const pens = [], cks = [];
+  for (const k in consumo) {
+    const z = consumo[k]; if (!z) continue;
+    if (z.pensao) { const r = z.pensao.r; pens.push({ nome: z.pensao.arquivo, info: [EMP[k], r.dias && pl(r.dias.length, "dia"), r.dataTitulo && r.dataFim && `${br(r.dataTitulo)} a ${br(r.dataFim)}`].filter(Boolean).join(" · ") }); }
+    if (z.ck) cks.push({ nome: z.ck.arquivo, info: [EMP[k], pl(z.ck.c.checkins.length, "check-in")].filter(Boolean).join(" · ") });
+  }
+  estadoDrop("conDrop", pens);
+  estadoDrop("conCkDrop", cks);
 }
 // Procura a mesma estadia já cadastrada: mesmo empreendimento + nº da reserva + apto
 function acharEstadia(emp, reserva, apto) {
@@ -1160,6 +1194,7 @@ function prepararImportacao(tudo = true) {
 }
 function renderRevisao() {
   const el = $("pdfRevisao");
+  atualizarDrops();
   if (!imp) { el.innerHTML = ""; return; }
   const existentes = imp.itens.filter(i => i.exId).length, mantidos = imp.itens.filter(i => i.cafeMantido).length;
   const conferidas = imp.itens.filter(i => i.conferida).length, mudaram = imp.itens.filter(i => i.mudou).length;
@@ -1454,13 +1489,14 @@ $("btnCopiar2").onclick = () => copiarWhatsApp(addDays(hoje(), 1));
 
 // importação de PDF
 for (const k in EMP) $("pdfEmp").add(new Option(EMP[k], k));
+$("pdfEmp").addEventListener("change", () => atualizarDrops());
 if (EMP[localStorage.getItem("cafe-pdf-emp")]) $("pdfEmp").value = localStorage.getItem("cafe-pdf-emp");
 // dois quadros (pensão e previsão de check-in); os dois aceitam qualquer um dos PDFs, e vários de uma vez
 for (const [zona, input] of [["pdfDrop", "pdfFile"], ["ckDrop", "ckFile"]]) {
-  $(input).onchange = e => { processarPdfs(e.target.files); e.target.value = ""; };
+  $(input).onchange = e => { estadoDrop(zona, nomesLendo(e.target.files), true); processarPdfs(e.target.files).finally(atualizarDrops); e.target.value = ""; };
   ["dragenter", "dragover"].forEach(ev => $(zona).addEventListener(ev, e => { e.preventDefault(); $(zona).classList.add("over"); }));
   ["dragleave", "drop"].forEach(ev => $(zona).addEventListener(ev, e => { e.preventDefault(); $(zona).classList.remove("over"); }));
-  $(zona).addEventListener("drop", e => { e.stopPropagation(); irParaImportacao(); processarPdfs(e.dataTransfer.files); });
+  $(zona).addEventListener("drop", e => { e.stopPropagation(); irParaImportacao(); estadoDrop(zona, nomesLendo(e.dataTransfer.files), true); processarPdfs(e.dataTransfer.files).finally(atualizarDrops); });
 }
 $("ckStatus").addEventListener("click", e => {
   const b = e.target.closest("[data-tirar-ck-emp]"); if (!b) return;
@@ -1479,8 +1515,8 @@ window.addEventListener("drop", e => {
   const fs = e.dataTransfer?.files; if (!fs || !fs.length) return;
   e.preventDefault();
   if (!$("login").hidden) { toast("Entre no sistema antes de importar o PDF."); return; }
-  if ($("tab-consumo").classList.contains("active")) { processarConsumo(fs); return; }   // na aba Consumo, vai para o consumo
-  irParaImportacao(); processarPdfs(fs);
+  if ($("tab-consumo").classList.contains("active")) { estadoDrop("conDrop", nomesLendo(fs), true); processarConsumo(fs).finally(atualizarDrops); return; }   // na aba Consumo, vai para o consumo
+  irParaImportacao(); estadoDrop("pdfDrop", nomesLendo(fs), true); processarPdfs(fs).finally(atualizarDrops);
 });
 $("pdfRevisao").addEventListener("input", e => {
   const el = e.target; if (!imp || el.dataset.i === undefined) return;
@@ -1528,7 +1564,6 @@ $("pdfRevisao").addEventListener("click", e => {
 // =====================================================================
 //  CONSUMO DO PERÍODO (PDF de vários dias) — só calcula, não altera as reservas
 // =====================================================================
-const consumo = {};   // empreendimento -> { pensao: {arquivo, r}, ck: {arquivo, c} }
 async function processarConsumo(files, soCheckin = false) {
   const emp = $("conEmp").value;
   for (const file of [...(files || [])]) {
@@ -1737,6 +1772,7 @@ $("conCkStatus").addEventListener("click", e => {
   if (emp && consumo[emp]) { delete consumo[emp].ck; renderConsumo(); }
 });
 function renderConsumo() {
+  atualizarDrops();
   renderCkConsumo();
   const h = htmlConsumo(), el = $("conResultado");
   el.innerHTML = ""
@@ -1768,14 +1804,14 @@ $("conResultado").addEventListener("click", e => {
   }
 });
 for (const k in EMP) $("conEmp").add(new Option(EMP[k], k));
-$("conFile").onchange = e => { processarConsumo(e.target.files); e.target.value = ""; };
+$("conFile").onchange = e => { estadoDrop("conDrop", nomesLendo(e.target.files), true); processarConsumo(e.target.files).finally(atualizarDrops); e.target.value = ""; };
 ["dragenter", "dragover"].forEach(ev => $("conDrop").addEventListener(ev, e => { e.preventDefault(); $("conDrop").classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => $("conDrop").addEventListener(ev, e => { e.preventDefault(); $("conDrop").classList.remove("over"); }));
-$("conDrop").addEventListener("drop", e => { e.stopPropagation(); processarConsumo(e.dataTransfer.files); });
-$("conCkFile").onchange = e => { processarConsumo(e.target.files, true); e.target.value = ""; };
+$("conDrop").addEventListener("drop", e => { e.stopPropagation(); estadoDrop("conDrop", nomesLendo(e.dataTransfer.files), true); processarConsumo(e.dataTransfer.files).finally(atualizarDrops); });
+$("conCkFile").onchange = e => { estadoDrop("conCkDrop", nomesLendo(e.target.files), true); processarConsumo(e.target.files, true).finally(atualizarDrops); e.target.value = ""; };
 ["dragenter", "dragover"].forEach(ev => $("conCkDrop").addEventListener(ev, e => { e.preventDefault(); $("conCkDrop").classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => $("conCkDrop").addEventListener(ev, e => { e.preventDefault(); $("conCkDrop").classList.remove("over"); }));
-$("conCkDrop").addEventListener("drop", e => { e.stopPropagation(); processarConsumo(e.dataTransfer.files, true); });
+$("conCkDrop").addEventListener("drop", e => { e.stopPropagation(); estadoDrop("conCkDrop", nomesLendo(e.dataTransfer.files), true); processarConsumo(e.dataTransfer.files, true).finally(atualizarDrops); });
 
 // formulário de reserva
 for (const k in EMP) { $("fEmp").add(new Option(EMP[k], k)); $("filtroEmp").add(new Option(EMP[k], k)); }
