@@ -455,7 +455,12 @@ details.con-dia .fechar:hover{color:var(--danger)}
 .overlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#120b07;color:#f5ead9}
 .overlay[hidden]{display:none}
 .login-cena{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.login-cena .aurora{position:absolute;border-radius:50%;filter:blur(70px);will-change:transform;animation:aurora 20s ease-in-out infinite alternate}
+/* foto da fachada do 9006 no fundo: escurecida e em tom de café para o texto e o cartão ficarem legíveis */
+.login-cena .foto{position:absolute;inset:-3%;background:#120b07 url("img/fundo-9006.jpg") 50% 62%/cover no-repeat;filter:saturate(.8) brightness(.62) contrast(1.05);transform-origin:50% 70%;animation:foto-zoom 38s ease-in-out infinite alternate}
+.login-cena .foto-tom{position:absolute;inset:0;background:linear-gradient(90deg,rgba(14,8,4,.88) 0%,rgba(14,8,4,.55) 42%,rgba(14,8,4,.35) 62%,rgba(14,8,4,.72) 100%),linear-gradient(0deg,rgba(14,8,4,.6),transparent 40%);mix-blend-mode:normal}
+.login-cena .foto-tom::after{content:"";position:absolute;inset:0;background:#6b3d1c;mix-blend-mode:color;opacity:.35}
+@keyframes foto-zoom{from{transform:scale(1)}to{transform:scale(1.07)}}
+.login-cena .aurora{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55;will-change:transform;animation:aurora 20s ease-in-out infinite alternate}
 .login-cena .a1{width:70vmax;height:70vmax;top:-30vmax;left:-20vmax;background:radial-gradient(circle,rgba(201,138,75,.55),transparent 62%)}
 .login-cena .a2{width:65vmax;height:65vmax;bottom:-30vmax;right:-20vmax;background:radial-gradient(circle,rgba(122,63,29,.75),transparent 62%);animation-duration:26s;animation-delay:-8s}
 .login-cena .a3{width:40vmax;height:40vmax;top:25%;left:40%;background:radial-gradient(circle,rgba(240,200,140,.28),transparent 65%);animation-duration:30s;animation-delay:-14s}
@@ -575,6 +580,7 @@ details.con-dia .fechar:hover{color:var(--danger)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
   .login-cena .grao{display:none}
+  .login-cena .foto{animation:none}
 }
 @media print{*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -780,6 +786,7 @@ details.con-dia .fechar:hover{color:var(--danger)}
 <!-- ============ LOGIN ============ -->
 <div class="overlay" id="login" hidden>
   <div class="login-cena" aria-hidden="true">
+    <div class="foto"></div><div class="foto-tom"></div>
     <div class="aurora a1"></div><div class="aurora a2"></div><div class="aurora a3"></div>
     <span class="grao" style="--x:6%;--d:17s;--t:-2s;--s:1.1;--r:420deg"></span>
     <span class="grao" style="--x:15%;--d:23s;--t:-11s;--s:.7;--b:1.5px;--o:.14;--r:-300deg"></span>
