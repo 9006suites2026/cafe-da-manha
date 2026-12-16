@@ -523,8 +523,9 @@ function textoWhatsApp(dia = diaSel) {
 let usuarioEmail = "";
 // logos na folha impressa (mesmos arquivos da tela, já em cache)
 const LOGO_IMG = { "9006": "img/logo-9006.jpg", madero: "img/logo-madero.jpg" };
-const logoImp = k => LOGO_IMG[k] ? `<img src="${LOGO_IMG[k]}" alt="${esc(EMP[k])}">` : "";
-const logosImpressao = (emps = Object.keys(EMP)) => `<span class="r-logos">${emps.map(logoImp).join("")}</span>`;
+const LOGO_MINI = { "9006": "img/logo-9006-mini.png", madero: "img/logo-madero-mini.png" };
+const logoImp = (k, mini) => LOGO_IMG[k] ? `<img src="${(mini ? LOGO_MINI : LOGO_IMG)[k]}" alt="${esc(EMP[k])}">` : "";
+const logosImpressao = (emps = Object.keys(EMP)) => `<span class="r-logos">${emps.map(k => logoImp(k)).join("")}</span>`;
 function renderRelatorio() {
   const dia = diaSel, res = resumo(dia);
   const semana = toDate(dia).toLocaleDateString("pt-BR", { weekday: "long" });
@@ -549,7 +550,7 @@ function renderRelatorio() {
   // lista por empreendimento
   for (const k in EMP) {
     const o = res.emp[k];
-    h += `<h3>${logoImp(k)}${EMP[k]} — ${pl(o.tot, "pessoa")} no café</h3>`;
+    h += `<h3>${logoImp(k, true)}${EMP[k]} — ${pl(o.tot, "pessoa")} no café</h3>`;
     if (!o.aptos.length) { h += `<p class="r-obs">Nenhum apartamento hospedado.</p>`; }
     else {
       h += `<table><thead><tr><th style="width:7%">Apto</th><th style="width:8%">Reserva</th><th style="width:20%">Hóspede</th><th style="width:22%">Acompanhante(s)</th>
