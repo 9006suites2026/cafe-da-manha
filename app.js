@@ -522,7 +522,7 @@ function textoWhatsApp(dia = diaSel) {
 // ---------- relatório impresso padronizado ----------
 let usuarioEmail = "";
 // logos na folha impressa (mesmos arquivos da tela, já em cache)
-const LOGO_IMG = { "9006": "img/logo-9006.webp", madero: "img/logo-madero.webp" };
+const LOGO_IMG = { "9006": "img/logo-9006.jpg", madero: "img/logo-madero.jpg" };
 const logoImp = k => LOGO_IMG[k] ? `<img src="${LOGO_IMG[k]}" alt="${esc(EMP[k])}">` : "";
 const logosImpressao = (emps = Object.keys(EMP)) => `<span class="r-logos">${emps.map(logoImp).join("")}</span>`;
 function renderRelatorio() {
