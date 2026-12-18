@@ -1662,17 +1662,64 @@ function calcularConsumo(emp) {
     total: { pdfSim: soma("pdfSim"), comRegra: soma("comRegra"), semRegra: soma("semRegra"), comMao: soma("comMao"), semMao: soma("semMao"), checkins: soma("checkins"), pessoas: soma("pessoas"), aptos: soma("aptos"), adultos: soma("adultos"), criancas: soma("criancas") } };
 }
 // lista de aptos de um dia (mesmo formato da relação do café)
-function tabelaRelacaoDia(l) {
+// emp: só na tela — mostra os botões para tirar/pôr o hóspede no café (na impressão não vai)
+function tabelaRelacaoDia(l, emp) {
   if (!l.relacao.length) return `<p class="hint">Ninguém neste dia.</p>`;
   return `<table class="con con-lista"><thead><tr><th style="width:7%">Apto</th><th style="width:8%">Reserva</th><th>Hóspede</th><th>Acompanhante(s)</th>
       <th class="num" style="width:5%">Ad.</th><th class="num" style="width:5%">Cr.</th><th class="num" style="width:8%">Café</th><th style="width:17%">Motivo</th></tr></thead><tbody>
     ${l.relacao.map(i => `<tr class="${i.cafe ? "" : "sem"}"><td><b>${esc(i.apto)}</b></td><td>${esc(i.reserva)}</td><td>${esc(i.hospede) || "—"}</td>
       <td>${[...listaAcomp(i.acompanhante).map(esc), i.semNome ? `<i>${i.semNome} sem nome</i>` : ""].filter(Boolean).join("<br>") || "—"}</td>
       <td class="num">${i.adultos}</td><td class="num">${i.criancas}</td>
-      <td class="num ${i.cafe ? "cafe-sim" : "cafe-nao"}">${i.cafe ? "SIM" : "NÃO"}</td><td><small>${esc(i.motivo)}</small></td></tr>`).join("")}
+      <td class="num ${i.cafe ? "cafe-sim" : "cafe-nao"}">${i.cafe ? "SIM" : "NÃO"}</td><td><small>${esc(i.motivo)}</small>${emp && String(i.reserva || "").trim() ? botoesMao(emp, i) : ""}</td></tr>`).join("")}
     <tr class="total"><td colspan="4">TOTAL COM CAFÉ — ${pl(l.aptos, "apto")}${l.aptosSem ? ` · ${l.aptosSem} apto(s) sem café` : ""}</td>
       <td class="num">${l.adultos}</td><td class="num">${l.criancas}</td><td class="num">${l.pessoas}</td><td></td></tr>
     </tbody></table>`;
+}
+// botões de cada hóspede na relação do dia do Consumo: tirar do café / pôr no café / voltar ao que o PDF diz
+function botoesMao(emp, i) {
+  const d = `data-mao-emp="${esc(emp)}" data-mao-res="${esc(i.reserva)}" data-mao-apto="${esc(i.apto)}" data-mao-nome="${esc(i.hospede || "")}"`;
+  return `<div class="mao-btns">`
+    + (i.cafe ? `<button type="button" class="btn-mao tira" ${d} data-mao="sem">✕ Tirar do café</button>`
+              : `<button type="button" class="btn-mao poe" ${d} data-mao="com">✓ Pôr no café</button>`)
+    + (i.cafeMao ? `<button type="button" class="btn-mao volta" ${d} data-mao="" title="Apaga a marca feita à mão e volta ao que o PDF e a regra dizem">↺ Voltar ao PDF</button>` : "")
+    + `</div>`;
+}
+// Marca à mão o café de uma reserva (vale em todos os dias dela) e grava no banco.
+// As estadias já salvas com essa reserva + apto mudam junto, para a relação do dia ficar igual.
+async function mudarCafeConsumo(emp, reserva, apto, nome, v) {
+  const quem = `Apto ${apto} · Res. ${reserva}${nome ? " · " + nome : ""}`;
+  const ok = await perguntar({
+    titulo: v === "sem" ? "Tirar este hóspede do café?" : v === "com" ? "Pôr este hóspede no café?" : "Voltar ao que o PDF diz?",
+    icone: v === "sem" ? "alerta" : "pergunta",
+    ok: v === "sem" ? "Tirar do café" : v === "com" ? "Pôr no café" : "Voltar ao PDF",
+    texto: quem + "\n"
+      + (v ? `Fica marcado ${v === "com" ? "COM" : "SEM"} café à mão e vale em todos os dias dessa reserva: no relatório do consumo e na relação do dia.`
+           : "A marca feita à mão é apagada e o café volta a seguir o PDF e a regra da reserva.")
+  });
+  if (!ok) return;
+  const salvas = db.reservas.filter(r => r.emp === emp && String(r.reserva).trim() === reserva && String(r.apto).trim() === apto);
+  let gravou;
+  if (salvas.length) {
+    const regra = regraCafe(reserva, emp);
+    const novas = salvas.map(r => ({ ...r, cafe_manual: v, cafe: v ? v === "com" : (regra === null ? r.cafe : regra) }));
+    const ids = new Set(novas.map(r => r.id));
+    db.reservas = db.reservas.filter(r => !ids.has(r.id)).concat(novas);
+    gravou = await Store.inserirReservas(novas);
+    renderTudo();
+  } else {
+    const linhas = marcasMudadas([{ emp, reserva, apto, cafe_manual: v }]);
+    gravou = !linhas.length || await gravar(async () => upsertEmLotes("cafe_marcas", linhas, { onConflict: "emp,reserva,apto" }));
+  }
+  // redesenha o consumo e deixa aberto o mesmo dia
+  const aberto = [...$("conResultado").querySelectorAll("details.con-dia[id]")].find(x => !x.hidden);
+  const y = window.scrollY;
+  renderConsumo();
+  if (aberto) {
+    const d = document.getElementById(aberto.id);
+    if (d) { d.hidden = false; d.open = true; $("conResultado").querySelectorAll(`[data-abre="${aberto.id}"]`).forEach(x => x.classList.add("sel")); }
+  }
+  window.scrollTo({ top: y, behavior: "instant" });
+  if (gravou) toast(v === "sem" ? `${quem}: fora do café em todos os dias.` : v === "com" ? `${quem}: com café em todos os dias.` : `${quem}: voltou ao que o PDF diz.`, 4000);
 }
 // tela: resumo simples por dia + a relação de cada dia ao clicar + a conta detalhada escondida
 function tabelaConsumo(emp, x) {
@@ -1699,7 +1746,7 @@ function tabelaConsumo(emp, x) {
       ${x.linhas.map(l => `<tr class="clicavel" data-abre="${id(l.dia)}"><td>${diaSemana(l.dia)} ${br(l.dia)}</td><td class="num">${l.aptos}</td><td class="num">${l.adultos}</td>${temCr ? `<td class="num">${l.criancas}</td>` : ""}<td class="num"><b>${l.pessoas}</b></td><td class="num ver">ver relação ›</td></tr>`).join("")}
       <tr class="total"><td>TOTAL DO PERÍODO</td><td class="num">${x.total.aptos}</td><td class="num">${x.total.adultos}</td>${temCr ? `<td class="num">${x.total.criancas}</td>` : ""}<td class="num"><b>${x.total.pessoas}</b></td><td></td></tr>
     </tbody></table>
-    ${x.linhas.map(l => `<details class="con-dia" id="${id(l.dia)}" hidden><summary>${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")}<span class="fechar">fechar ✕</span></summary>${tabelaRelacaoDia(l)}</details>`).join("")}
+    ${x.linhas.map(l => `<details class="con-dia" id="${id(l.dia)}" hidden><summary>${diaSemana(l.dia)} ${br(l.dia)} — <b>${pl(l.pessoas, "pessoa")}</b> em ${pl(l.aptos, "apto")}<span class="fechar">fechar ✕</span></summary>${tabelaRelacaoDia(l, emp)}</details>`).join("")}
     <details class="con-dia"><summary>Como a conta foi feita (PDF × regras)</summary>
     <div style="overflow-x:auto"><table class="con">
       <thead><tr><th>Dia</th><th class="num">PDF diz (SIM)</th><th class="num">+ COM pela regra (${CAFE_SEMPRE[emp] ? "café sempre incluso" : "≥ " + RESERVA_COM_CAFE})</th><th class="num">− SEM pela regra (&lt; ${RESERVA_COM_CAFE})</th>
@@ -1780,6 +1827,8 @@ function renderConsumo() {
         <button class="btn sec" id="btnConLimpar" type="button">Limpar</button></div>` : "");
 }
 $("conResultado").addEventListener("click", e => {
+  const bm = e.target.closest("[data-mao]");
+  if (bm) { const s = bm.dataset; mudarCafeConsumo(s.maoEmp, s.maoRes, s.maoApto, s.maoNome, s.mao); return; }
   // clicar num dia (tabela ou barra) abre a relação daquele dia logo abaixo; clicar de novo fecha
   const ab = e.target.closest("[data-abre]");
   if (ab) {
