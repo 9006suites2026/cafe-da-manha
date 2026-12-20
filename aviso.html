@@ -7,84 +7,70 @@
 <title>Aviso – Café da Manhã</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
-  /* Aviso para imprimir (A4 deitado) e colar na parede: logos dos dois hotéis + "Café da Manhã" + seta para a direita */
+  /* Aviso para imprimir (A4 deitado) e colar na parede.
+     Feito para impressora PRETO E BRANCO: tudo em preto sólido (sem degradê nem marrom,
+     que saem cinza "falhado"), letras grandes ocupando a folha toda, logos centralizadas. */
   @page{size:A4 landscape;margin:0}
-  :root{--ink:#24180f;--cafe:#5a3519;--ouro:#c98a4b;--ouro2:#e0b170;--creme:#fffdf9;--linha:#eadfce;
-    --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;--sans:"Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+  :root{--serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;--sans:"Segoe UI",system-ui,-apple-system,Arial,sans-serif}
   *{box-sizing:border-box}
   html,body{margin:0}
-  body{background:#e9e1d6;font-family:var(--sans);color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .barra{display:flex;justify-content:center;align-items:center;gap:14px;padding:16px;font-size:14px;color:#5b4a3b}
-  .barra button{font:600 15px var(--sans);padding:10px 22px;border-radius:12px;border:0;cursor:pointer;color:#fff;
-    background:linear-gradient(135deg,#a0662f,#7a4520);box-shadow:0 10px 22px -12px rgba(90,53,25,.9)}
-  .barra button:hover{filter:brightness(1.08)}
+  body{background:#e6e6e6;font-family:var(--sans);color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .barra{display:flex;justify-content:center;align-items:center;gap:14px;padding:16px;font-size:14px;color:#444}
+  .barra button{font:600 15px var(--sans);padding:10px 22px;border-radius:12px;border:0;cursor:pointer;color:#fff;background:#111}
+  .barra button:hover{background:#333}
 
-  /* a folha */
-  .folha{width:297mm;height:210mm;margin:0 auto 30px;background:var(--creme);position:relative;overflow:hidden;
-    box-shadow:0 30px 60px -30px rgba(36,24,15,.55);display:flex;flex-direction:column}
-  .folha::before,.folha::after{content:"";position:absolute;left:0;right:0;height:7mm;background:linear-gradient(90deg,#5a3519,#a0662f 40%,#e0b170 70%,#a0662f)}
-  .folha::before{top:0}.folha::after{bottom:0}
-  .moldura{position:absolute;inset:12mm;border:1.2mm solid var(--linha);border-radius:6mm;pointer-events:none}
+  /* a folha: 297 x 210 mm; a moldura fica a 9 mm da borda (a impressora não imprime bem colado na borda) */
+  .folha{width:297mm;height:210mm;margin:0 auto 30px;background:#fff;position:relative;overflow:hidden;box-shadow:0 20px 50px -25px rgba(0,0,0,.5)}
+  .moldura{position:absolute;inset:9mm;border:1.6mm solid #000;border-radius:5mm;
+    display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:8mm 12mm}
 
-  .conteudo{flex:1;display:grid;grid-template-columns:1fr auto;grid-template-areas:"logos seta" "texto seta";align-content:center;align-items:center;column-gap:12mm;row-gap:9mm;padding:22mm 30mm 22mm 26mm}
+  .logos{display:flex;align-items:center;justify-content:center;gap:9mm}
+  .logos img{display:block;height:44mm;width:auto;border-radius:4mm;filter:grayscale(1) contrast(1.15)}
+  .logos .e{font-family:var(--serif);font-size:14mm;font-weight:700}
 
-  .logos{grid-area:logos;display:flex;align-items:center;gap:6mm;padding-bottom:8mm;border-bottom:1mm solid var(--linha)}
-  .logos img{display:block;height:32mm;width:auto;border-radius:4mm;box-shadow:0 3mm 7mm -4mm rgba(36,24,15,.6)}
-  .logos .e{font-family:var(--serif);font-size:9mm;color:var(--ouro)}
+  .linha{width:100%;height:0;border-top:.8mm solid #000}
 
-  .texto{grid-area:texto}
-  .titulo{display:flex;align-items:center;gap:5mm}
-  .xicara{flex:none;width:20mm;height:20mm}
-  .texto h1{margin:0;white-space:nowrap;font-family:var(--serif);font-weight:700;font-size:22mm;line-height:1;letter-spacing:-.4mm;color:var(--cafe)}
-  .texto .linguas{margin:4mm 0 0 25mm;font-family:var(--serif);font-style:italic;font-size:10mm;color:#8a6a4a}
-  .texto .onde{margin:6mm 0 0 25mm;display:inline-block;font-size:5.2mm;font-weight:700;letter-spacing:1.4mm;text-transform:uppercase;color:#fff;
-    background:var(--cafe);padding:2.6mm 6mm;border-radius:99mm}
+  .principal{display:flex;align-items:center;justify-content:center;gap:9mm}
+  .principal h1{margin:0;white-space:nowrap;font-family:var(--serif);font-weight:700;font-size:28mm;line-height:1;letter-spacing:-.3mm}
+  .seta{flex:none;width:54mm;height:auto;display:block}
 
-  .seta{grid-area:seta;width:54mm;height:auto;display:block;filter:drop-shadow(0 4mm 5mm rgba(90,53,25,.35))}
+  .rodape{display:flex;align-items:center;justify-content:center;gap:9mm}
+  .linguas{margin:0;font-family:var(--serif);font-style:italic;font-size:12mm}
+  .onde{display:inline-block;font-size:7mm;font-weight:800;letter-spacing:1.6mm;text-transform:uppercase;color:#fff;background:#000;padding:3mm 8mm;border-radius:99mm}
 
   @media screen and (max-width:1180px){ .folha{zoom:.62} }
   @media screen and (max-width:760px){ .folha{zoom:.34} }
   @media print{
     body{background:none}
     .barra{display:none}
-    .folha{margin:0;box-shadow:none;zoom:1;height:209mm;break-after:avoid}
+    .folha{margin:0;box-shadow:none;zoom:1;height:209mm}
   }
 </style>
 </head>
 <body>
-  <div class="barra"><span>Aviso para colar na parede · folha A4 deitada</span><button id="btnImprimir" type="button">Imprimir aviso</button></div>
+  <div class="barra"><span>Aviso para colar na parede · folha A4 deitada · preto e branco</span><button id="btnImprimir" type="button">Imprimir aviso</button></div>
 
   <main class="folha">
-    <div class="moldura"></div>
-    <div class="conteudo">
+    <div class="moldura">
       <div class="logos">
         <img src="img/logo-9006.jpg" alt="9006 Suites">
         <span class="e" aria-hidden="true">&amp;</span>
         <img src="img/logo-madero.jpg" alt="Reserva Madero Wellness Loft">
       </div>
 
-      <div class="texto">
-        <div class="titulo">
-        <svg class="xicara" viewBox="0 0 64 64" aria-hidden="true">
-          <path d="M24 6c-3 4 3 6 0 11M33 4c-3 5 3 7 0 13M42 6c-3 4 3 6 0 11" fill="none" stroke="#c98a4b" stroke-width="3" stroke-linecap="round"/>
-          <path d="M8 24h42v12c0 11-9 20-21 20S8 47 8 36z" fill="#5a3519"/>
-          <path d="M50 28h3a7 7 0 0 1 0 14h-4" fill="none" stroke="#5a3519" stroke-width="4.5"/>
-          <rect x="4" y="57" width="52" height="4" rx="2" fill="#c98a4b"/>
-        </svg>
+      <div class="linha"></div>
+
+      <div class="principal">
         <h1>Café da Manhã</h1>
-        </div>
+        <svg class="seta" viewBox="0 0 120 100" aria-label="Seta para a direita">
+          <path d="M4 34h58V8a4 4 0 0 1 6.8-2.8l47 42a4 4 0 0 1 0 5.6l-47 42A4 4 0 0 1 62 92V66H4a4 4 0 0 1-4-4V38a4 4 0 0 1 4-4z" fill="#000"/>
+        </svg>
+      </div>
+
+      <div class="rodape">
         <p class="linguas">Breakfast · Desayuno</p>
         <span class="onde">Por aqui</span>
       </div>
-
-      <svg class="seta" viewBox="0 0 120 100" aria-label="Seta para a direita">
-        <defs>
-          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#e0b170"/><stop offset=".55" stop-color="#a0662f"/><stop offset="1" stop-color="#5a3519"/>
-          </linearGradient>
-        </defs>
-        <path d="M6 36h58V10a4 4 0 0 1 6.8-2.8l44 40a4 4 0 0 1 0 5.6l-44 40A4 4 0 0 1 64 90V64H6a4 4 0 0 1-4-4V40a4 4 0 0 1 4-4z" fill="url(#g)"/>
-      </svg>
     </div>
   </main>
 
