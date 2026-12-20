@@ -17,7 +17,7 @@
     s.style.left = (e.clientX - r.left - d / 2) + "px";
     s.style.top = (e.clientY - r.top - d / 2) + "px";
     b.appendChild(s);
-    setTimeout(() => s.remove(), 700);
+    setTimeout(() => s.remove(), 450);
   });
 
   // ---------- marcador dourado que desliza entre as abas ----------
@@ -59,7 +59,7 @@
   const anteriores = [];
   const contar = (el, de, ate) => {
     if (semMovimento || de === ate) { el.textContent = ate; return; }
-    const ini = performance.now(), dur = 900;
+    const ini = performance.now(), dur = 400;
     const passo = agora => {
       const p = Math.min(1, (agora - ini) / dur), q = 1 - Math.pow(1 - p, 4);
       el.textContent = Math.round(de + (ate - de) * q);
@@ -78,6 +78,76 @@
     });
   }).observe(stats, { childList: true });
 
+
+  // ---------- 1) pulsar pra confirmar + 3) ícone com desfoque ----------
+  // o botão fica verde, dá um pulso e troca o ícone por um ✓ (saindo do desfoque); depois volta ao normal
+  window.pulsarOk = (btn, texto = "Feito!") => {
+    if (!btn) return;
+    if (btn._ok) clearTimeout(btn._ok.t); else btn._ok = { html: btn.innerHTML, w: btn.style.minWidth };
+    btn.style.minWidth = btn.offsetWidth + "px";   // o botão não muda de largura com o texto novo
+    btn.innerHTML = `<svg class="i ico-troca" aria-hidden="true"><use href="#i-ok"/></svg><span class="txt-ok"></span>`;
+    btn.querySelector(".txt-ok").textContent = texto;
+    btn.classList.remove("confirmou"); void btn.offsetWidth; btn.classList.add("confirmou");
+    btn._ok.t = setTimeout(() => {
+      const o = btn._ok; btn._ok = null; btn.classList.remove("confirmou"); btn.style.minWidth = o.w;
+      if (!btn.querySelector(".txt-ok")) return;          // o sistema já trocou o texto do botão: deixa como está
+      btn.innerHTML = o.html;
+      const ic = btn.querySelector("svg"); if (ic) ic.classList.add("ico-troca");
+    }, 1500);
+  };
+
+  // ---------- 4) efeito elástico ----------
+  const mola = el => { if (!el || semMovimento) return; el.classList.remove("mola"); void el.offsetWidth; el.classList.add("mola"); };
+  document.addEventListener("change", e => { if (e.target.matches('input[type="checkbox"]')) mola(e.target); });
+
+  // ---------- 5) revelar com máscara ao trocar de dia ----------
+  const trocouDia = () => requestAnimationFrame(() => {
+    mola(document.querySelector("#semana .day.sel"));
+    if (semMovimento) return;
+    for (const id of ["stats", "listas"]) {
+      const el = $(id); if (!el) continue;
+      el.classList.remove("revelar"); void el.offsetWidth; el.classList.add("revelar");
+      clearTimeout(el._rv); el._rv = setTimeout(() => el.classList.remove("revelar"), 500);
+    }
+  });
+  document.addEventListener("click", e => { if (e.target.closest("#semana [data-dia], #btnPrev, #btnNext, #btnHoje, #btnAmanha, #histPainel [data-hdia]")) trocouDia(); });
+  if ($("dia")) $("dia").addEventListener("change", trocouDia);
+
+  // ---------- 6) escurecer o fundo ao arrastar um PDF por cima do sistema ----------
+  const arrasto = document.createElement("div");
+  arrasto.className = "arrasto"; arrasto.setAttribute("aria-hidden", "true");
+  arrasto.innerHTML = `<div class="arrasto-caixa"><svg aria-hidden="true"><use href="#i-pdf"/></svg><b>Solte o PDF aqui</b><small>pensão, previsão de check-in ou controle do período</small></div>`;
+  document.body.appendChild(arrasto);
+  let camadas = 0;
+  const temArquivo = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  const fimArrasto = () => { camadas = 0; document.body.classList.remove("arrastando"); };
+  window.addEventListener("dragenter", e => {
+    if (!temArquivo(e) || ($("login") && !$("login").hidden)) return;
+    camadas++;
+    const noConsumo = $("tab-consumo")?.classList.contains("active");
+    arrasto.querySelector("b").textContent = noConsumo ? "Solte o PDF do consumo" : "Solte o PDF aqui";
+    document.body.classList.add("arrastando");
+  });
+  window.addEventListener("dragleave", e => { if (temArquivo(e) && --camadas <= 0) fimArrasto(); });
+  window.addEventListener("drop", fimArrasto, true);
+  window.addEventListener("dragend", fimArrasto);
+
+  // ---------- 7) uso frequente: atalhos de teclado na Relação do dia ----------
+  // ← → dia anterior/próximo · H hoje · A amanhã · I importar PDF · P imprimir · C copiar p/ WhatsApp
+  const teclas = { ArrowLeft: "btnPrev", ArrowRight: "btnNext", h: "btnHoje", a: "btnAmanha", i: "btnImportarPdf", p: "btnImprimirRel", c: "btnCopiar" };
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const alvo = e.target;
+    if (alvo.closest && alvo.closest("input, textarea, select, [contenteditable], .dlg-fundo")) return;
+    if (document.querySelector(".dlg-fundo") || ($("login") && !$("login").hidden)) return;
+    if (!$("tab-relacao")?.classList.contains("active")) return;
+    const id = teclas[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    const b = id && $(id); if (!b || b.disabled) return;
+    e.preventDefault();
+    b.classList.remove("tecla"); void b.offsetWidth; b.classList.add("tecla");   // o botão "afunda" como se fosse clicado
+    setTimeout(() => b.classList.remove("tecla"), 160);
+    b.click();
+  });
   // ---------- tela de login ----------
   const login = $("login");
   if (login) {

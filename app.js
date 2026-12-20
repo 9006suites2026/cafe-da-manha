@@ -1474,18 +1474,19 @@ $("listas").addEventListener("change", e => {
   ((db.avulsos[dia] ||= {})[emp] ||= {})[el.dataset.t] = Math.max(0, parseInt(el.value) || 0);
   el.blur(); renderRelacao(); Store.salvarExtra(dia, emp);
 });
-$("btnImprimir").onclick = imprimirRelacao;
+// (o botão "Imprimir relação" repetido no quadro da padaria saiu: fica só o do topo)
 $("btnImprimirRel").onclick = imprimirRelacao;
 $("chkPedidoPrint").checked = localStorage.getItem("cafe-print-pedido") === "1";
 $("chkPedidoPrint").onchange = e => localStorage.setItem("cafe-print-pedido", e.target.checked ? "1" : "0");
-async function copiarWhatsApp(dia) {
+async function copiarWhatsApp(dia, btn) {
   const t = textoWhatsApp(dia);
   try { await navigator.clipboard.writeText(t); }
   catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
   toast("Copiado! É só colar no WhatsApp.");
+  if (window.pulsarOk) pulsarOk(btn, "Copiado!");
 }
-$("btnCopiar").onclick = () => copiarWhatsApp(diaSel);
-$("btnCopiar2").onclick = () => copiarWhatsApp(addDays(hoje(), 1));
+$("btnCopiar").onclick = e => copiarWhatsApp(diaSel, e.currentTarget);
+$("btnCopiar2").onclick = e => copiarWhatsApp(addDays(hoje(), 1), e.currentTarget);
 
 // importação de PDF
 for (const k in EMP) $("pdfEmp").add(new Option(EMP[k], k));
@@ -1913,7 +1914,7 @@ $("formRes").onsubmit = async e => {
   if (editando) db.reservas = db.reservas.map(x => x.id === editId ? r : x); else db.reservas.push(r);
   const empAnterior = r.emp; limparForm(); $("fEmp").value = empAnterior; $("fApto").focus();
   renderTudo();
-  if (await Store.salvarReserva(r)) toast(editando ? "Reserva atualizada." : `Apto ${r.apto} adicionado.`);
+  if (await Store.salvarReserva(r)) { toast(editando ? "Reserva atualizada." : `Apto ${r.apto} adicionado.`); if (window.pulsarOk) pulsarOk($("btnSalvar"), editando ? "Salvo!" : "Adicionado!"); }
 };
 $("btnCancelar").onclick = limparForm;
 // marcar / desmarcar "conferida" (vale na lista de reservas e na relação do dia)
@@ -1963,7 +1964,7 @@ $("btnImport").onclick = async () => {
   if (!novas.length) { toast("Nenhuma linha válida." + (erros.length ? ` Linhas com problema: ${erros.slice(0, 8).join(", ")}` : ""), 4000); return; }
   db.reservas.push(...novas); renderTudo();
   if (await Store.inserirReservas(novas)) {
-    $("txtImport").value = "";
+    $("txtImport").value = ""; if (window.pulsarOk) pulsarOk($("btnImport"), "Importado!");
     toast(`${novas.length} reserva(s) importada(s)` + (erros.length ? ` · linhas ignoradas: ${erros.slice(0, 8).join(", ")}${erros.length > 8 ? "…" : ""}` : ""), 4000);
   }
 };
