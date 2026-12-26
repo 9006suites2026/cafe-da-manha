@@ -589,7 +589,16 @@ function renderRelatorio() {
   $("relatorio").innerHTML = h;
 }
 let imprimindoConsumo = false;
-function imprimirRelacao() { imprimindoConsumo = false; renderRelatorio(); window.print(); }
+// As logos da folha ficam carregadas desde o início, e a impressão espera por elas:
+// sem isso, a 1ª impressão depois de abrir a página saía sem logo.
+const LOGOS_PRONTAS = Object.values(LOGO_IMG).map(src => { const i = new Image(); i.src = src; return i; });
+async function abrirImpressao() {
+  const imgs = [...LOGOS_PRONTAS, ...$("relatorio").querySelectorAll("img")];
+  // no máximo 3 s: se a internet cair, imprime assim mesmo
+  await Promise.race([Promise.allSettled(imgs.map(i => i.decode())), new Promise(r => setTimeout(r, 3000))]);
+  window.print();
+}
+function imprimirRelacao() { imprimindoConsumo = false; renderRelatorio(); abrirImpressao(); }
 window.addEventListener("beforeprint", () => { if (!imprimindoConsumo) renderRelatorio(); }); // também funciona com Ctrl+P
 window.addEventListener("afterprint", () => { if (imprimindoConsumo) { imprimindoConsumo = false; renderRelatorio(); } });
 
@@ -1850,7 +1859,7 @@ $("conResultado").addEventListener("click", e => {
   if (e.target.id === "btnConImprimir") {
     imprimindoConsumo = true;
     $("relatorio").innerHTML = htmlImpressaoConsumo();
-    window.print();
+    abrirImpressao();
   }
 });
 for (const k in EMP) $("conEmp").add(new Option(EMP[k], k));
